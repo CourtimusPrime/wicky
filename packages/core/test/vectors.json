@@ -1,0 +1,41 @@
+{
+  "_note": "Shared by packages/core (TS) and pipeline/ (Python). Both must pass every case.",
+  "obscurity": [
+    { "views": 5000000, "expected": 0 },
+    { "views": 1000000, "expected": 0 },
+    { "views": 31623, "expected": 0.5 },
+    { "views": 1000, "expected": 1 },
+    { "views": 10, "expected": 1 },
+    { "views": 0, "expected": 1 }
+  ],
+  "tier": [
+    { "obscurity": 0, "expected": "common" },
+    { "obscurity": 0.19, "expected": "common" },
+    { "obscurity": 0.2, "expected": "uncommon" },
+    { "obscurity": 0.5, "expected": "rare" },
+    { "obscurity": 0.79, "expected": "epic" },
+    { "obscurity": 0.8, "expected": "legendary" },
+    { "obscurity": 1, "expected": "legendary" }
+  ],
+  "parFromCost": [
+    { "_why": "PRD example: popular, mid, obscure hops", "cost": 3.75, "level": 4, "expected": 4 },
+    { "cost": 3.49, "level": 4, "expected": 3 },
+    { "_why": "half rounds up, not to even", "cost": 4.5, "level": 4, "expected": 5 },
+    { "cost": 2.5, "level": 4, "expected": 3 },
+    { "cost": 3.75, "level": 5, "expected": 5 }
+  ],
+  "label": [
+    { "hops": 2, "par": 4, "expected": "eagle" },
+    { "hops": 1, "par": 4, "expected": "eagle" },
+    { "hops": 3, "par": 4, "expected": "birdie" },
+    { "hops": 4, "par": 4, "expected": "par" },
+    { "hops": 5, "par": 4, "expected": "bogey" },
+    { "hops": 6, "par": 4, "expected": "finished" }
+  ],
+  "nodePoints": [
+    { "views": 5000000, "vitalLevel": null, "expected": 10 },
+    { "views": 31623, "vitalLevel": null, "expected": 30 },
+    { "views": 500, "vitalLevel": null, "expected": 50 },
+    { "views": 500, "vitalLevel": 4, "expected": 10 }
+  ]
+}

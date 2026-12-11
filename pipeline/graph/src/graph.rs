@@ -84,7 +84,11 @@ pub fn build(dumps: &Path, out: &Path) -> io::Result<()> {
             page_ids.push(*id);
         }
     }
-    let redirect_ids: Vec<u32> = pages.iter().filter(|p| p.2).map(|p| p.0).collect();
+    let redirect_pages: Vec<(u32, Box<[u8]>)> = pages
+        .iter()
+        .filter(|p| p.2)
+        .map(|p| (p.0, p.1.clone()))
+        .collect();
     drop(pages);
     log(t0, &format!("articles: {}", titles.len()));
 
@@ -125,15 +129,19 @@ pub fn build(dumps: &Path, out: &Path) -> io::Result<()> {
     };
 
     let mut redirect_map: Vec<u32> = Vec::new();
-    for id in &redirect_ids {
-        if let Some(t) = redirect_to.get(id) {
-            if let Some(d) = resolve_title(t) {
-                redirect_map.push(*id);
-                redirect_map.push(d);
-            }
+    let mut redirect_titles: Vec<String> = Vec::new();
+    for (id, own_title) in &redirect_pages {
+        if let Some(d) = redirect_to.get(id).and_then(|t| resolve_title(t)) {
+            redirect_map.push(*id);
+            redirect_map.push(d);
+            redirect_titles.push(format!(
+                "{}\t{d}",
+                String::from_utf8_lossy(own_title).replace('_', " ")
+            ));
         }
     }
     write_u32s(&out.join("redirect_map.bin"), &redirect_map)?;
+    write_lines(&out.join("redirect_titles.tsv"), &redirect_titles)?;
 
     let mut lt: FxHashMap<u64, u32> = FxHashMap::default();
     read_dump(

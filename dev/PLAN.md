@@ -83,15 +83,17 @@ Runs offline, outputs static files. Heavy steps run on the thinkpad (any Docker 
 - Applied as +1 hop cost.
 - Estimate: 0.5 day.
 
-### 2e. Shown-branch selection (biggest gap in PRD)
+### 2e. Shown branches: lead-section links (revised Dec 11, 2026)
 
-Par is defined over "the branches the game shows", so the 5–8 shown branches per article must be **deterministic and precomputed**.
+Par is defined over the links the game shows, so they must be **deterministic and identical in the pipeline and the client**.
 
-- Rank each article's outlinks by a score: pageviews (familiarity) with hub penalty, plus a diversity rule (no two branches with the same domain label once labels exist; until then, spread across pageview bands).
-- Pick top 5–8 (count tuned so the graph stays connected enough for par 4–5 pairs).
+- Shown links are each article's lead-section links, in article order. Templates, refs, files and comments are excluded.
+- `app/src/core/lead.ts` and `pipeline/graph/src/lead.rs` implement the same extractor. Golden lists in `tests/fixtures/lead/` keep them in step.
+- The pipeline reads `enwiki-latest-pages-articles.xml.bz2` (26 GB) and resolves targets through redirects. Shards store up to 48 lead links per article.
+- The client shows the first 10, then + reveals 8 at a time. After the lead, + adds the article's other links, most-read first, fetched live.
 - Typed topics may use **any** real outlink: this is how skilled players beat par.
-- Output: `shown/<shard>.json`, sharded by page ID for CDN serving.
-- Estimate: 1 day plus tuning.
+- Par: Dijkstra over the full lead-link graph of all 7.27M articles, not just the shard universe.
+- First version (ranked 8 by pageviews) replaced after playtest feedback: it felt rigid.
 
 ### 2f. Par
 
@@ -156,3 +158,16 @@ M1 ≈ 4 days · M2 ≈ 6 days · M3 ≈ 3 days · M4 ≈ 3 days → roughly 16 
 - Dump schema surprises → verify schema in 2a before writing the parser.
 - Typed-topic live API latency/rate limits → cache results server-side, send a descriptive User-Agent.
 - 3-minute target missed → playtest after M1, tune par weight and branch count.
+
+## Redesign (Dec 11, 2026)
+
+Playtest feedback: the map felt rigid, both visually and in how few options a player had. Changes, modelled on Wikipedia Map:
+
+- Live force-directed layout (`app/src/game/physics.ts`): repulsion, parent springs, label-aware collision, drag to move nodes, pan and pinch.
+- Pixel art kept: pixel-circle nodes in tier colours, bitmap-font labels under nodes, chiptune sounds.
+- Any expanded node can be selected; typing sprouts from the selected node, and the path back to the start glows.
+- Branches are lead-section links plus a + chip for more (see 2e).
+- Search bar adds any article (Wikipedia opensearch). Every board article's full link list loads in the background (`generator=links`, redirects resolved, two at a time). Edges are real links between board articles. Cross-links are drawn when they touch a visited article, the selected or hovered article, or a shared reference.
+- Shared references: articles that the new article and a board article both link to; up to 3, most-shared first. Citation hubs listed in `pipeline/config/excluded.txt` are never used; the client imports that same file.
+- Win: target visited, plus a directed path from the start through visited articles (`Session.routeTo`).
+- Open question for playtests: search makes two lucky guesses enough to beat par. Options: search costs 2 hops, or par is recomputed over full links for search-heavy play.

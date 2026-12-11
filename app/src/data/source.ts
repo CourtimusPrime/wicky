@@ -1,4 +1,3 @@
-import { MAX_BRANCHES } from "../core/config.ts";
 import { normalizeTitle, shardOf } from "../core/shard.ts";
 import {
   type Article,
@@ -9,14 +8,17 @@ import {
   type Shard,
 } from "../core/types.ts";
 import {
-  isLinked,
-  liveBranches,
+  describeTitles,
+  liveLead,
   liveLinks,
+  liveMore,
   liveViews,
   resolveTitle,
+  searchTitles,
 } from "./live.ts";
 
 const DATA_BASE = import.meta.env.VITE_DATA_BASE ?? "/data";
+const MORE_POOL = 32;
 
 const shardCache = new Map<number, Promise<Shard>>();
 
@@ -55,45 +57,44 @@ export async function getNode(title: string): Promise<ArticleNode> {
   if (cached) return cached;
   const [views, branches] = await Promise.all([
     liveViews(title),
-    liveBranches(title, MAX_BRANCHES),
+    liveLead(title),
   ]);
   return { title, views, vital: false, hub: false, branches, live: true };
 }
 
-export type SproutResult =
-  | { ok: true; title: string }
-  | { ok: false; reason: string };
-
-export async function checkSprout(
-  from: string,
-  input: string,
-): Promise<SproutResult> {
-  const wanted = normalizeTitle(input);
-  if (!wanted) return { ok: false, reason: "Type a topic first" };
-  const resolved = await resolveTitle(wanted).catch(() => null);
-  if (!resolved) return { ok: false, reason: `No article called “${wanted}”` };
-  if (resolved === from) return { ok: false, reason: "You're already here" };
-  const linked =
-    (await isLinked(from, resolved).catch(() => false)) ||
-    (await isLinked(from, wanted).catch(() => false));
-  return linked
-    ? { ok: true, title: resolved }
-    : { ok: false, reason: `${from} doesn't link to ${resolved}` };
+async function withFlags(items: Article[]): Promise<Article[]> {
+  return Promise.all(
+    items.map(async (a) => {
+      const rec = (await loadShard(shardOf(a.title)))[a.title];
+      return rec ? article(a.title, rec[0], rec[1]) : a;
+    }),
+  );
 }
 
-export async function suggestions(
-  from: string,
-  prefix: string,
-  limit = 6,
-): Promise<string[]> {
-  const p = prefix.trim().toLowerCase();
-  if (p.length < 2) return [];
-  const links = await liveLinks(from).catch(() => []);
-  const starts = links.filter((l) => l.toLowerCase().startsWith(p));
-  const contains = links.filter(
-    (l) => !l.toLowerCase().startsWith(p) && l.toLowerCase().includes(p),
-  );
-  return [...starts, ...contains].slice(0, limit);
+export async function moreLinks(
+  title: string,
+  exclude: Set<string>,
+): Promise<Article[]> {
+  return withFlags(await liveMore(title, exclude, MORE_POOL));
+}
+
+export async function describeArticles(titles: string[]): Promise<Article[]> {
+  return withFlags(await describeTitles(titles));
+}
+
+export function outlinks(title: string): Promise<string[]> {
+  return liveLinks(title);
+}
+
+export async function resolveArticle(input: string): Promise<string | null> {
+  const wanted = normalizeTitle(input);
+  if (!wanted) return null;
+  return resolveTitle(wanted).catch(() => null);
+}
+
+export async function searchArticles(prefix: string): Promise<string[]> {
+  if (prefix.trim().length < 2) return [];
+  return searchTitles(prefix.trim(), 6).catch(() => []);
 }
 
 export async function loadSchedule(): Promise<Schedule> {

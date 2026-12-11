@@ -4,13 +4,17 @@ Dec 10, 2026 · @Declan Ash-Dale
 
 ## Concept
 
-A daily browser puzzle: connect two well-known topics by growing a mind map of Wikipedia links. Pixel art, whimsical sound effects, smooth pixel animations. Audience: Krillion and Farflung players. Name: SixHops, at sixhops.xyz.
+A daily browser puzzle: connect two well-known topics by growing a mind map of Wikipedia links. The map is a live, physics-driven web you can drag and pan, in the spirit of Wikipedia Map (wikipedia.luk.ke), drawn in pixel art with whimsical sound effects. Audience: Krillion and Farflung players. Name: SixHops, at sixhops.xyz.
 
 ## Core rules
 
 - Same pair for everyone each day. Under 3 minutes. No login. Phone first.
-- The start node shows 5 to 8 branches. Tap a branch to expand it, or type a topic to sprout it if it's linked.
-- Reach the target to win. Par is set per pair (see Par); daily pairs are picked with par 4 to 5.
+- Expanding a node shows the links in its article's intro (the lead section), in article order: the first 10, with a + control that reveals more in batches of 8 at no hop cost. Once the intro runs out, + adds the article's other links, most-read first. Tap any node to expand it, or tap a visited node to select it.
+- The search bar adds **any** article, linked or not. Each search costs one hop, like a tap. In the background the app loads every board article's full link list.
+  1. The new article joins the board with an edge to every board article it links to, and from every board article that links to it.
+  2. If it shares a referenced article with a board article, and that article isn't on the board yet, the shared article is added and both connect to it (at most 3, most-shared first).
+  3. If it shares nothing with the board, it is still added, along with its intro links.
+- Reach the target to win: the target must be visited (tapped open or searched), with a chain of real links from the start to it in which every article before the target was visited. Searching the target early puts it on the board; you win once a visited article links to it. Par is set per pair (see Par); daily pairs are picked with par 4 to 5.
 - Paths longer than par +1 still finish but earn no rarity points, so players can't farm obscure detours.
 - Hub articles (countries, years, "United States") are blocked or cost +1 hop, so the game isn't "get to a country, then go anywhere".
 - Links are one-way, as on Wikipedia: a branch only appears if the current article links to it. So A to B and B to A can have different routes and different par.
@@ -39,7 +43,7 @@ Par is the number of hops (clicks) a typical player needs. The start node doesn'
 
 1. **Obscurity per node:** monthly pageviews on a log scale, from 0 (1M+ views a month) to 1 (1,000 views or fewer).
 2. **Cost per hop:** 1 + 0.5 × the obscurity of the node it lands on. A hop to a famous article costs about 1; a hop to an obscure one costs up to 1.5. The end node's own pageviews count in the final hop.
-3. **Easiest route:** the cheapest route from start to end (weighted shortest-path search), over the branches the game shows, with hubs handled as in Core rules.
+3. **Easiest route:** the cheapest route from start to end (weighted shortest-path search), over every article's intro links (the links the game shows before + reaches past the intro), with hubs handled as in Core rules.
 4. **Par:** that route's total cost, rounded, plus an end-node level modifier: level 4 targets +0 (room for a harder level later, e.g. level 5 at +1).
 
 Example: three hops landing on a popular, a mid and an obscure article cost 1.0 + 1.25 + 1.5 = 3.75, so par is 4.

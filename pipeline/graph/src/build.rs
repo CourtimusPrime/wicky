@@ -1,5 +1,5 @@
 use crate::graph::Graph;
-use crate::io::read_u32s;
+use crate::io::{read_u32s, read_u64s};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 use std::cmp::Ordering;
@@ -9,7 +9,7 @@ use std::io;
 use std::path::Path;
 
 pub const SHARD_COUNT: u32 = 4096;
-pub const MAX_BRANCHES: usize = 8;
+pub const MAX_STORED_LINKS: usize = 48;
 pub const MIN_PAR: u32 = 4;
 pub const MAX_PAR: u32 = 5;
 const FLAG_VITAL: u8 = 1;
@@ -59,10 +59,6 @@ pub fn obscurity(views: u32) -> f64 {
     }
 }
 
-pub fn tier(views: u32) -> u8 {
-    ((obscurity(views) * 5.0).floor() as u8).min(4)
-}
-
 pub fn hop_cost(views: u32, hub: bool) -> f64 {
     1.0 + 0.5 * obscurity(views) + if hub { 1.0 } else { 0.0 }
 }
@@ -76,10 +72,7 @@ pub fn is_date_like(title: &str) -> bool {
     if digits(title) && title.len() <= 4 {
         return true;
     }
-    if let Some(rest) = title
-        .strip_suffix(" BC")
-        .or_else(|| title.strip_prefix("AD "))
-    {
+    if let Some(rest) = title.strip_suffix(" BC").or_else(|| title.strip_prefix("AD ")) {
         return digits(rest);
     }
     if let Some(rest) = title.strip_suffix('s') {
@@ -92,62 +85,9 @@ pub fn is_date_like(title: &str) -> bool {
             return true;
         }
     }
-    MONTHS.iter().any(|m| {
-        title
-            .strip_prefix(m)
-            .and_then(|r| r.strip_prefix(' '))
-            .is_some_and(digits)
-    })
-}
-
-pub fn select_branches(cands: &[u32], views: &[u32], hub: &[bool]) -> Vec<u32> {
-    let mut plain: Vec<u32> = cands
+    MONTHS
         .iter()
-        .copied()
-        .filter(|c| !hub[*c as usize])
-        .collect();
-    plain.sort_unstable_by(|a, b| views[*b as usize].cmp(&views[*a as usize]).then(a.cmp(b)));
-    let best_hub = cands
-        .iter()
-        .copied()
-        .filter(|c| hub[*c as usize])
-        .min_by(|a, b| views[*b as usize].cmp(&views[*a as usize]).then(a.cmp(b)));
-    let slots = MAX_BRANCHES - usize::from(best_hub.is_some());
-    let mut picked: Vec<u32> = plain.iter().take(slots.min(4)).copied().collect();
-    let mut tier_pos = [0usize; 5];
-    let by_tier: Vec<Vec<u32>> = (0..5u8)
-        .map(|t| {
-            plain
-                .iter()
-                .copied()
-                .filter(|c| tier(views[*c as usize]) == t)
-                .collect()
-        })
-        .collect();
-    let mut progressed = true;
-    while picked.len() < slots && progressed {
-        progressed = false;
-        for t in 1..5usize {
-            while tier_pos[t] < by_tier[t].len() && picked.contains(&by_tier[t][tier_pos[t]]) {
-                tier_pos[t] += 1;
-            }
-            if picked.len() < slots && tier_pos[t] < by_tier[t].len() {
-                picked.push(by_tier[t][tier_pos[t]]);
-                tier_pos[t] += 1;
-                progressed = true;
-            }
-        }
-    }
-    for c in &plain {
-        if picked.len() >= slots {
-            break;
-        }
-        if !picked.contains(c) {
-            picked.push(*c);
-        }
-    }
-    picked.extend(best_hub);
-    picked
+        .any(|m| title.strip_prefix(m).and_then(|r| r.strip_prefix(' ')).is_some_and(digits))
 }
 
 #[derive(PartialEq)]
@@ -155,9 +95,7 @@ struct State(f64, u32);
 impl Eq for State {}
 impl Ord for State {
     fn cmp(&self, o: &Self) -> Ordering {
-        o.0.partial_cmp(&self.0)
-            .unwrap_or(Ordering::Equal)
-            .then(o.1.cmp(&self.1))
+        o.0.partial_cmp(&self.0).unwrap_or(Ordering::Equal).then(o.1.cmp(&self.1))
     }
 }
 impl PartialOrd for State {
@@ -167,13 +105,18 @@ impl PartialOrd for State {
 }
 
 pub struct Shown {
-    pub adj: Vec<Vec<u32>>,
+    pub offsets: Vec<u64>,
+    pub targets: Vec<u32>,
     pub cost: Vec<f64>,
 }
 
 impl Shown {
+    pub fn out(&self, v: u32) -> &[u32] {
+        &self.targets[self.offsets[v as usize] as usize..self.offsets[v as usize + 1] as usize]
+    }
+
     pub fn dijkstra(&self, from: u32, stop_at: Option<u32>) -> (Vec<f64>, Vec<u32>) {
-        let n = self.adj.len();
+        let n = self.cost.len();
         let mut dist = vec![f64::INFINITY; n];
         let mut prev = vec![u32::MAX; n];
         let mut heap = BinaryHeap::new();
@@ -183,10 +126,10 @@ impl Shown {
             if d > dist[v as usize] {
                 continue;
             }
-            if Some(v) == stop_at {
+            if Some(v) == stop_at || d > (MAX_PAR as f64) + 1.0 {
                 break;
             }
-            for &w in &self.adj[v as usize] {
+            for &w in self.out(v) {
                 let nd = d + self.cost[w as usize];
                 if nd < dist[w as usize] {
                     dist[w as usize] = nd;
@@ -230,6 +173,11 @@ fn read_titles(path: &Path) -> io::Result<Vec<String>> {
 pub fn run(graph_dir: &Path, config: &Path, out: &Path, p: &Params) -> io::Result<()> {
     let g = Graph::load(graph_dir)?;
     let views = read_u32s(&graph_dir.join("views.bin"))?;
+    let shown = {
+        let offsets = read_u64s(&graph_dir.join("lead_offsets.bin"))?;
+        let targets = read_u32s(&graph_dir.join("lead_targets.bin"))?;
+        (offsets, targets)
+    };
     let n = g.len();
     let index = g.title_index();
     let lookup = |titles: Vec<String>| -> FxHashSet<u32> {
@@ -244,11 +192,7 @@ pub fn run(graph_dir: &Path, config: &Path, out: &Path, p: &Params) -> io::Resul
                 hit
             })
             .collect();
-        eprintln!(
-            "titles matched: {} of {} ({missing} missing)",
-            set.len(),
-            titles.len()
-        );
+        eprintln!("titles matched: {} of {} ({missing} missing)", set.len(), titles.len());
         set
     };
     let starts_set = lookup(read_titles(&config.join("vital_23.txt"))?);
@@ -277,54 +221,53 @@ pub fn run(graph_dir: &Path, config: &Path, out: &Path, p: &Params) -> io::Resul
     let vital: Vec<bool> = (0..n)
         .map(|v| starts_set.contains(&(v as u32)) || targets_all.contains(&(v as u32)))
         .collect();
-    let in_u: Vec<bool> = (0..n)
-        .map(|v| vital[v] || views[v] >= p.min_views)
-        .collect();
-    let u_nodes: Vec<u32> = (0..n as u32).filter(|v| in_u[*v as usize]).collect();
-    let mut compact = vec![u32::MAX; n];
-    for (i, v) in u_nodes.iter().enumerate() {
-        compact[*v as usize] = i as u32;
+    let in_u: Vec<bool> = (0..n).map(|v| vital[v] || views[v] >= p.min_views).collect();
+
+    let mut offsets = Vec::with_capacity(n + 1);
+    let mut targets = Vec::with_capacity(shown.1.len());
+    offsets.push(0u64);
+    for v in 0..n {
+        let s = shown.0[v] as usize;
+        let e = shown.0[v + 1] as usize;
+        targets.extend(shown.1[s..e].iter().copied().filter(|w| !excluded.contains(w)));
+        offsets.push(targets.len() as u64);
     }
+    drop(shown);
+    let shown = Shown {
+        offsets,
+        targets,
+        cost: (0..n).map(|v| hop_cost(views[v], hub[v])).collect(),
+    };
+    let u_nodes: Vec<u32> = (0..n as u32).filter(|v| in_u[*v as usize]).collect();
     eprintln!(
-        "universe: {} articles, hubs: {}",
+        "universe: {} articles, hubs: {}, lead links: {}",
         u_nodes.len(),
-        hub.iter().filter(|h| **h).count()
+        hub.iter().filter(|h| **h).count(),
+        shown.targets.len()
     );
 
-    let branches: Vec<Vec<u32>> = u_nodes
-        .par_iter()
-        .map(|&v| {
-            let cands: Vec<u32> = g
-                .out(v)
-                .iter()
-                .copied()
-                .filter(|w| in_u[*w as usize] && !excluded.contains(w))
-                .collect();
-            select_branches(&cands, &views, &hub)
-        })
-        .collect();
-
     let flags = |v: u32| {
-        (if vital[v as usize] { FLAG_VITAL } else { 0 })
-            | (if hub[v as usize] { FLAG_HUB } else { 0 })
+        (if vital[v as usize] { FLAG_VITAL } else { 0 }) | (if hub[v as usize] { FLAG_HUB } else { 0 })
     };
     let shard_dir = out.join("shards");
     fs::create_dir_all(&shard_dir)?;
-    let mut shards: Vec<Vec<(u32, usize)>> = vec![Vec::new(); SHARD_COUNT as usize];
-    for (i, v) in u_nodes.iter().enumerate() {
-        shards[(fnv1a(&g.titles[*v as usize]) % SHARD_COUNT) as usize].push((*v, i));
+    let mut shards: Vec<Vec<u32>> = vec![Vec::new(); SHARD_COUNT as usize];
+    for v in &u_nodes {
+        shards[(fnv1a(&g.titles[*v as usize]) % SHARD_COUNT) as usize].push(*v);
     }
     let bytes: usize = shards
         .par_iter()
         .enumerate()
         .map(|(s, members)| {
             let mut body = String::from("{");
-            for (k, (v, i)) in members.iter().enumerate() {
+            for (k, v) in members.iter().enumerate() {
                 if k > 0 {
                     body.push(',');
                 }
-                let bs: Vec<String> = branches[*i]
+                let bs: Vec<String> = shown
+                    .out(*v)
                     .iter()
+                    .take(MAX_STORED_LINKS)
                     .map(|b| {
                         format!(
                             "[{},{},{}]",
@@ -349,43 +292,20 @@ pub fn run(graph_dir: &Path, config: &Path, out: &Path, p: &Params) -> io::Resul
         .sum();
     eprintln!("shards written: {:.1} MB", bytes as f64 / 1e6);
 
-    let shown = Shown {
-        adj: branches
-            .iter()
-            .map(|bs| bs.iter().map(|b| compact[*b as usize]).collect())
-            .collect(),
-        cost: u_nodes
-            .iter()
-            .map(|v| hop_cost(views[*v as usize], hub[*v as usize]))
-            .collect(),
-    };
-    let mut shown_indeg = vec![0usize; u_nodes.len()];
-    for bs in &shown.adj {
-        for b in bs {
-            shown_indeg[*b as usize] += 1;
-        }
+    let mut shown_indeg = vec![0usize; n];
+    for &t in &shown.targets {
+        shown_indeg[t as usize] += 1;
     }
-
-    let starts: Vec<u32> = {
-        let mut s: Vec<u32> = starts_set.iter().map(|v| compact[*v as usize]).collect();
-        s.sort_unstable();
-        s
-    };
-    let targets: Vec<u32> = {
-        let mut t: Vec<u32> = targets_all
-            .iter()
-            .filter(|v| !starts_set.contains(v) && !hub[**v as usize])
-            .map(|v| compact[*v as usize])
-            .filter(|c| shown_indeg[*c as usize] >= p.min_target_indegree)
-            .collect();
-        t.sort_unstable();
-        t
-    };
-    eprintln!(
-        "starts: {}, eligible targets: {}",
-        starts.len(),
-        targets.len()
-    );
+    let mut starts: Vec<u32> = starts_set.iter().copied().collect();
+    starts.sort_unstable();
+    let mut targets: Vec<u32> = targets_all
+        .iter()
+        .copied()
+        .filter(|v| !starts_set.contains(v) && !hub[*v as usize])
+        .filter(|v| shown_indeg[*v as usize] >= p.min_target_indegree)
+        .collect();
+    targets.sort_unstable();
+    eprintln!("starts: {}, eligible targets: {}", starts.len(), targets.len());
 
     let mut candidates: Vec<(u32, u32, f64)> = starts
         .par_iter()
@@ -398,24 +318,7 @@ pub fn run(graph_dir: &Path, config: &Path, out: &Path, p: &Params) -> io::Resul
                 .collect::<Vec<_>>()
         })
         .collect();
-    eprintln!(
-        "forward candidates with par {MIN_PAR}-{MAX_PAR}: {}",
-        candidates.len()
-    );
-    let reachable: usize = starts
-        .par_iter()
-        .map(|&s| {
-            let (d, _) = shown.dijkstra(s, None);
-            targets
-                .iter()
-                .filter(|t| d[**t as usize].is_finite())
-                .count()
-        })
-        .sum();
-    eprintln!(
-        "start-target pairs reachable at all: {reachable} of {}",
-        starts.len() * targets.len()
-    );
+    eprintln!("forward candidates with par {MIN_PAR}-{MAX_PAR}: {}", candidates.len());
 
     let mut rng = Rng(p.seed);
     for i in (1..candidates.len()).rev() {
@@ -427,7 +330,7 @@ pub fn run(graph_dir: &Path, config: &Path, out: &Path, p: &Params) -> io::Resul
     let mut recent_starts: Vec<u32> = Vec::new();
     let mut chosen: Vec<serde_json::Value> = Vec::new();
     let mut debug: Vec<serde_json::Value> = Vec::new();
-    let title = |c: u32| g.titles[u_nodes[c as usize] as usize].clone();
+    let title = |v: u32| g.titles[v as usize].clone();
     for batch in candidates.chunks(256) {
         if chosen.len() >= p.days {
             break;
@@ -448,9 +351,7 @@ pub fn run(graph_dir: &Path, config: &Path, out: &Path, p: &Params) -> io::Resul
             if chosen.len() >= p.days {
                 break;
             }
-            let Some((fwd, rev, rcost)) = res else {
-                continue;
-            };
+            let Some((fwd, rev, rcost)) = res else { continue };
             if used_targets.contains(&t) || recent_starts.iter().rev().take(30).any(|x| *x == s) {
                 continue;
             }
@@ -468,23 +369,14 @@ pub fn run(graph_dir: &Path, config: &Path, out: &Path, p: &Params) -> io::Resul
     }
     eprintln!("daily pairs chosen: {}", chosen.len());
     let schedule = serde_json::json!({ "launch": p.launch, "pairs": chosen });
-    fs::write(
-        out.join("schedule.json"),
-        serde_json::to_string(&schedule).unwrap(),
-    )?;
-    fs::write(
-        graph_dir.join("pairs_debug.json"),
-        serde_json::to_string_pretty(&debug).unwrap(),
-    )?;
+    fs::write(out.join("schedule.json"), serde_json::to_string(&schedule).unwrap())?;
+    fs::write(graph_dir.join("pairs_debug.json"), serde_json::to_string_pretty(&debug).unwrap())?;
     let stats = serde_json::json!({
         "articles": n, "universe": u_nodes.len(), "hubs": hub.iter().filter(|h| **h).count(),
-        "shardBytes": bytes, "starts": starts.len(), "targets": targets.len(), "pairs": chosen.len(),
-        "minViews": p.min_views,
+        "leadLinks": shown.targets.len(), "shardBytes": bytes, "starts": starts.len(),
+        "targets": targets.len(), "pairs": chosen.len(), "minViews": p.min_views,
     });
-    fs::write(
-        graph_dir.join("build_stats.json"),
-        serde_json::to_string_pretty(&stats).unwrap(),
-    )?;
+    fs::write(graph_dir.join("build_stats.json"), serde_json::to_string_pretty(&stats).unwrap())?;
     Ok(())
 }
 
@@ -518,21 +410,12 @@ mod tests {
     #[test]
     fn dijkstra_prefers_cheap_route() {
         let shown = Shown {
-            adj: vec![vec![1, 2], vec![3], vec![4], vec![], vec![3]],
+            offsets: vec![0, 2, 3, 4, 4, 5],
+            targets: vec![1, 2, 3, 4, 3],
             cost: vec![1.0, 1.5, 1.0, 1.0, 1.0],
         };
         let (d, prev) = shown.dijkstra(0, None);
         assert_eq!(d[3], 2.5);
         assert_eq!(route(&prev, 0, 3), vec![0, 1, 3]);
-    }
-
-    #[test]
-    fn branches_cap_and_single_hub() {
-        let views: Vec<u32> = (0..20).map(|i| 10u32.pow((i % 7) as u32)).collect();
-        let hub: Vec<bool> = (0..20).map(|i| i < 3).collect();
-        let cands: Vec<u32> = (0..20).collect();
-        let b = select_branches(&cands, &views, &hub);
-        assert_eq!(b.len(), MAX_BRANCHES);
-        assert_eq!(b.iter().filter(|c| hub[**c as usize]).count(), 1);
     }
 }

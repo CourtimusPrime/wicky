@@ -1,3 +1,5 @@
+import { EXCLUDED } from "../core/excluded.ts";
+import { leadLinks } from "../core/lead.ts";
 import type { Article } from "../core/types.ts";
 
 const API = "https://en.wikipedia.org/w/api.php";
@@ -30,29 +32,49 @@ export function liveLinks(title: string): Promise<string[]> {
   let hit = linkCache.get(title);
   if (!hit) {
     hit = (async () => {
-      const out: string[] = [];
+      const out = new Set<string>();
       let cont: Params = {};
       for (let page = 0; page < 10; page++) {
         const data = await api({
           action: "query",
+          generator: "links",
           titles: title,
-          prop: "links",
-          plnamespace: 0,
-          pllimit: "max",
+          gplnamespace: 0,
+          gpllimit: "max",
           redirects: 1,
           ...cont,
         });
         for (const p of data.query?.pages ?? [])
-          out.push(...(p.links ?? []).map((l: any) => l.title as string));
+          if (
+            !p.missing &&
+            p.ns === 0 &&
+            p.title !== title &&
+            !EXCLUDED.has(p.title)
+          )
+            out.add(p.title);
         if (!data.continue) break;
         cont = data.continue;
       }
-      return out;
+      return [...out];
     })();
     linkCache.set(title, hit);
     hit.catch(() => linkCache.delete(title));
   }
   return hit;
+}
+
+export async function searchTitles(
+  query: string,
+  limit = 8,
+): Promise<string[]> {
+  const data = await api({
+    action: "opensearch",
+    search: query,
+    namespace: 0,
+    limit,
+    redirects: "resolve",
+  });
+  return Array.isArray(data?.[1]) ? (data[1] as string[]) : [];
 }
 
 export async function resolveTitle(title: string): Promise<string | null> {
@@ -72,14 +94,6 @@ export async function isLinked(from: string, to: string): Promise<boolean> {
     redirects: 1,
   });
   return (data.query?.pages ?? []).some((p: any) => (p.links ?? []).length > 0);
-}
-
-export async function linksTo(
-  from: string,
-  candidates: string[],
-): Promise<boolean> {
-  for (const c of candidates) if (await isLinked(from, c)) return true;
-  return false;
 }
 
 function monthRange(now = new Date()): [string, string] {
@@ -102,39 +116,74 @@ export async function liveViews(title: string): Promise<number> {
   );
 }
 
-export async function batchViews(
-  titles: string[],
-): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
+export async function describeTitles(titles: string[]): Promise<Article[]> {
+  const out: Article[] = [];
+  const seen = new Set<string>();
   for (let i = 0; i < titles.length; i += 50) {
-    const data = await api({
-      action: "query",
-      titles: titles.slice(i, i + 50).join("|"),
-      prop: "pageviews",
-      redirects: 1,
-    });
-    for (const p of data.query?.pages ?? []) {
-      const days = Object.values(p.pageviews ?? {}).filter(
+    const batch = titles.slice(i, i + 50);
+    const q =
+      (
+        await api({
+          action: "query",
+          titles: batch.join("|"),
+          prop: "pageviews",
+          redirects: 1,
+        })
+      ).query ?? {};
+    const hops = [...(q.normalized ?? []), ...(q.redirects ?? [])];
+    const pages = new Map<string, any>(
+      (q.pages ?? []).map((p: any) => [p.title as string, p]),
+    );
+    for (const t of batch) {
+      const dst = hops.reduce(
+        (cur: string, h: any) => (cur === h.from ? h.to : cur),
+        t,
+      );
+      const page = pages.get(dst);
+      if (!page || page.missing || page.ns !== 0 || seen.has(dst)) continue;
+      seen.add(dst);
+      const days = Object.values(page.pageviews ?? {}).filter(
         (v): v is number => typeof v === "number",
       );
       const avg = days.length
         ? days.reduce((a, b) => a + b, 0) / days.length
         : 0;
-      out.set(p.title, Math.round(avg * 30));
+      out.push({
+        title: dst,
+        views: Math.round(avg * 30),
+        vital: false,
+        hub: false,
+      });
     }
   }
   return out;
 }
 
-export async function liveBranches(
+export async function liveLead(title: string): Promise<Article[]> {
+  const data = await api({
+    action: "parse",
+    page: title,
+    prop: "wikitext",
+    section: 0,
+    redirects: 1,
+  });
+  const links = leadLinks(data.parse?.wikitext ?? "").slice(0, 48);
+  return (await describeTitles(links)).filter(
+    (a) => a.title !== title && !EXCLUDED.has(a.title),
+  );
+}
+
+export async function liveMore(
   title: string,
+  exclude: Set<string>,
   count: number,
 ): Promise<Article[]> {
-  const links = await liveLinks(title);
-  if (!links.length) return [];
-  const views = await batchViews(links.slice(0, 200));
-  return [...views.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, count)
-    .map(([t, v]) => ({ title: t, views: v, vital: false, hub: false }));
+  const links = (await liveLinks(title)).filter(
+    (l) => !exclude.has(l) && l !== title,
+  );
+  const described = await describeTitles(links.slice(0, 150));
+  return described
+    .filter((a) => !exclude.has(a.title))
+    .sort((a, b) => b.views - a.views)
+    .slice(0, count);
 }

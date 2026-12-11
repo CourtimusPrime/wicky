@@ -32,3 +32,17 @@ PubMed Central
 Semantic Scholar
 Internet Archive
 Help:IPA
+OCLC
+WorldCat
+Library of Congress
+National Library of Medicine
+Google Books
+JSTOR
+Encyclopædia Britannica
+Oxford English Dictionary
+Oxford University Press
+Cambridge University Press
+The Guardian
+BBC News
+Associated Press
+Reuters

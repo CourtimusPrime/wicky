@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 rayon = "1"
 rustc-hash = "2"
+regex = "1"
 serde_json = "1"
 
 [profile.release]

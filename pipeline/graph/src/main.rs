@@ -1,6 +1,7 @@
 mod build;
 mod graph;
 mod io;
+mod lead;
 mod sql;
 mod views;
 
@@ -19,6 +20,10 @@ fn main() -> std::io::Result<()> {
     let path = |name: &str, default: &str| PathBuf::from(arg(&args, name, default));
     match cmd {
         "graph" => graph::build(&path("--dumps", "dumps"), &path("--out", "graph")),
+        "lead" => lead::build(
+            &path("--articles", "dumps/enwiki-latest-pages-articles.xml.bz2"),
+            &path("--graph", "graph"),
+        ),
         "views" => views::build(
             &path("--pageviews", "dumps/pageviews.bz2"),
             &path("--graph", "graph"),
@@ -46,7 +51,7 @@ fn main() -> std::io::Result<()> {
             },
         ),
         _ => {
-            eprintln!("usage: sixhops-pipeline <graph|views|build> [--flags]");
+            eprintln!("usage: sixhops-pipeline <graph|lead|views|build> [--flags]");
             std::process::exit(2);
         }
     }

@@ -1,0 +1,43 @@
+{{Short description|Small domesticated carnivorous mammal}}
+{{About|the species commonly kept as a pet|the cat family|Felidae|other uses|Cat (disambiguation)}}
+{{Redirect|Cats|other uses|Cats (disambiguation)}}
+{{Good article}}
+{{pp-move|small=yes}}
+{{pp-semi-indef|small=yes}}
+{{Use American English|date=October 2024}}
+{{Use dmy dates|date=April 2026}}<!-- Per MOS:ENGVAR and MOS:DATEVAR, articles should conform to one overall spelling of English and date format, typically the ones with which it was created when the topic has no strong national ties. This article was created with American English, using international date format (DD Month YYYY), and should continue to be written that way. If there is a compelling reason to change it propose a change on the talk page. -->
+{{Speciesbox
+| name = Cat
+<!-- There has been extensive discussion about the choice of image in this infobox. Before replacing this image with something else, consider if it actually improves on the ENCYCLOPEDIC CRITERIA that led to this choice. See [[Talk:Cat]] and [[Talk:Cat/Lead photo]] and if in doubt, DISCUSS IT FIRST! -->
+| fossil_range = {{fossil range|0.0095|0}}<br/> [[Holocene]] to present (9,500 years ago)
+| image = {{Multiple image
+ |perrow = 2/2/2
+ |total_width = 275
+ |image1 = Siam lilacpoint.jpg
+ |image2 = Sheba1.JPG
+ |image3 = Cat August 2010-4.jpg
+ |image4 = Felis catus-cat on snow.jpg
+ |image5 = Gustav chocolate.jpg
+ |image6 = Orange tabby cat sitting on fallen leaves-Hisashi-01A.jpg
+ |border = infobox
+ |footer = Various types of cats
+ |alt1 = White cat with a grey face, upright ears, and blue eyes sitting with its tail hanging off its seat.
+ |alt2 = Black cat laying down with orange eyes.
+ |alt3 = Striped cat laying down in a relaxed position.
+ |alt4 = Brown cat with white fur on its chin and a curved striped tail standing alert in the snow.
+ |alt5 = Brown cat sitting alert in a white room.
+ |alt6 = Portly orange and white cat sitting on dried leaves.
+ }}
+| status = DOM
+| genus = Felis
+| species = catus<ref name="Linnaeus1758"/>
+| authority = [[Carl Linnaeus|Linnaeus]], [[10th edition of Systema Naturae|1758]]<ref name="MSW3fc"/>
+| synonyms = *''Catus domesticus'' {{small|[[Johann Christian Polycarp Erxleben|Erxleben]], 1777}}<ref name=Erxleben>{{Cite book |last=Erxleben |first=J. C. P. |date=1777 |title=Systema regni animalis per classes, ordines, genera, species, varietates cvm synonymia et historia animalivm. Classis I. Mammalia |location=Lipsiae |publisher=Weygandt |pages=520–521 |chapter=Felis Catus domesticus |chapter-url= https://archive.org/details/iochristpolycerx00erxl/page/520 }}</ref>
+* ''F. angorensis'' {{small|[[Karl Christian Gmelin|Gmelin]], 1788}}
+* ''F. vulgaris'' {{small|Fischer, 1829}}
+}}
+
+The '''cat''' ('''''Felis catus'''''), also called '''domestic cat''' and '''house cat''', is the only [[domesticated]] member of the [[Felidae]]. It is an [[obligate carnivore]] and adept at killing small prey species such as [[mice]] and [[rat]]s with its retractable [[claw]]s. It has a strong, flexible body, quick [[reflex]]es, and sharp teeth. Its [[night vision]] and [[sense of smell]] are well developed. It is a [[social species]], but a solitary hunter and a [[crepuscular]] predator.
+[[Cat communication]] includes [[meow]]ing, [[purr]]ing, trilling, [[Wiktionary:hiss|hissing]], [[growling]], [[Wiktionary:grunt|grunting]], [[cat body language|body language]], and [[Scent rubbing|scent marking]]. It can hear sounds too faint or too high in [[frequency]] for human ears, such as those made by [[small mammal]]s. It secretes and perceives [[pheromone]]s. [[Cat intelligence]] is evident in its ability to adapt, learn through observation, and solve problems.
+
+Advances in [[archaeology]] and [[genetics]] have shown that the [[domestication of the cat]] started in the [[Near East]] around 7500 BCE. Today, the domestic cat occurs across the globe and is valued by humans for companionship and its ability to kill [[vermin]]. It is commonly kept as a [[pet]], [[working cat]], and [[pedigreed cat]] shown at [[cat fancy]] events. Out of the estimated 600&nbsp;million domestic cats worldwide, 400&nbsp;million reside in Asia, including 58&nbsp;million in [[China]]. About 73.8&nbsp;million cats are estimated to live in the United States, and about 10.9&nbsp;million cats in the United Kingdom. The cat also ranges freely as a [[feral cat]], avoiding human contact. Pet abandonment contributes to increasing of the global feral cat population, which has driven the decline of [[bird]], [[mammal]], and [[reptile]] species. [[Animal population control|Population control]] includes [[spaying]] and [[neutering]].

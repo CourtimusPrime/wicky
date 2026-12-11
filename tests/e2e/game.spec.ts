@@ -37,6 +37,21 @@ function links(from: string): string[] {
   return [...new Set([...(rec?.[2].map(([t]) => t) ?? []), ...fromRoute])];
 }
 
+async function add(page: Page, title: string) {
+  if (await page.locator("dialog[open]").isVisible()) return;
+  const before = await page.locator("#counter").textContent();
+  await page.locator("#sprout-input").fill(title);
+  await page.getByRole("button", { name: "ADD" }).click();
+  await expect
+    .poll(
+      async () =>
+        (await page.locator("dialog[open]").isVisible()) ||
+        (await page.locator("#counter").textContent()) !== before,
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+}
+
 async function mockWorld(page: Page, plays: unknown[] = []) {
   await page.route("**/data/**", (route) => {
     const path = new URL(route.request().url()).pathname.replace(
@@ -51,30 +66,26 @@ async function mockWorld(page: Page, plays: unknown[] = []) {
   await page.route("https://en.wikipedia.org/w/api.php**", (route) => {
     const q = new URL(route.request().url()).searchParams;
     const title = q.get("titles") ?? "";
-    if (q.get("prop") === "links" && q.get("pltitles")) {
-      const to = q.get("pltitles")!;
-      const ok = links(title).includes(to);
-      return route.fulfill({
-        json: {
-          query: {
-            pages: [{ title, ns: 0, links: ok ? [{ ns: 0, title: to }] : [] }],
-          },
-        },
-      });
+    if (q.get("action") === "opensearch") {
+      const s = q.get("search") ?? "";
+      return route.fulfill({ json: [s, [s]] });
     }
-    if (q.get("prop") === "links") {
+    if (q.get("action") === "parse") {
+      const page = q.get("page") ?? "";
+      const wikitext = page.startsWith("Island")
+        ? "'''Island''' borders [[Island leaf 1]] and [[Island leaf 2]]."
+        : "";
+      return route.fulfill({ json: { parse: { title: page, wikitext } } });
+    }
+    if (q.get("generator") === "links") {
+      const out = title.startsWith("Island")
+        ? ["Island leaf 1", "Island leaf 2"]
+        : [
+            ...links(title),
+            ...Array.from({ length: 12 }, (_, i) => `${title} extra ${i}`),
+          ];
       return route.fulfill({
-        json: {
-          query: {
-            pages: [
-              {
-                title,
-                ns: 0,
-                links: links(title).map((t) => ({ ns: 0, title: t })),
-              },
-            ],
-          },
-        },
+        json: { query: { pages: out.map((t) => ({ title: t, ns: 0 })) } },
       });
     }
     if (q.get("prop") === "pageviews") {
@@ -83,12 +94,13 @@ async function mockWorld(page: Page, plays: unknown[] = []) {
           query: {
             pages: title
               .split("|")
-              .map((t) => ({ title: t, pageviews: { a: 1000 } })),
+              .map((t) => ({ title: t, ns: 0, pageviews: { a: 1000 } })),
           },
         },
       });
     }
     const known =
+      title.startsWith("Island") ||
       title in allRecords() ||
       links(pair.start).includes(title) ||
       [...routeLinks.values()].includes(title);
@@ -139,33 +151,35 @@ test("plays today's pair end to end and shares a spoiler-free card", async ({
   await expect(page.locator("#pair")).toContainText(pair.start);
   await expect(page.locator("#counter")).toHaveText(`0 / par ${pair.par}`);
 
-  const first = routes.route[1];
+  const route: string[] = routes.route;
+  const visible = route[1] === links(pair.start)[0] ? route[1] : null;
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__sixhops.settled()), {
+      timeout: 10_000,
+    })
+    .toBe(true);
+  const tapped = visible ?? links(pair.start)[0];
   const rect = await page.evaluate(
     (t) => (window as any).__sixhops.rectOf(t),
-    first,
+    tapped,
   );
-  expect(rect, `branch ${first} should be on the map`).not.toBeNull();
+  expect(rect, `branch ${tapped} should be on the map`).not.toBeNull();
   const box = (await page.locator("#map").boundingBox())!;
   await page.mouse.click(
     box.x + rect.x + rect.w / 2,
     box.y + rect.y + rect.h / 2,
   );
-  await expect(page.locator("#counter")).toHaveText(
-    new RegExp(`^[12] / par ${pair.par}$`),
-  );
+  await expect(page.locator("#counter")).not.toHaveText(`0 / par ${pair.par}`);
 
-  for (const title of routes.route.slice(2)) {
-    await page.locator("#sprout-input").fill(title);
-    await page.getByRole("button", { name: "SPROUT" }).click();
-    await expect(page.locator("#pair")).toBeVisible();
-  }
+  for (const title of route.slice(visible ? 2 : 1)) await add(page, title);
 
   await expect(page.locator("dialog .big")).toBeVisible({ timeout: 15_000 });
-  await expect(page.locator("dialog ol.route li")).toHaveCount(
-    routes.route.length,
-  );
   await expect.poll(() => plays.length).toBe(1);
-  expect(plays[0].route).toEqual(routes.route);
+  expect(plays[0].route[0]).toBe(pair.start);
+  expect(plays[0].route.at(-1)).toBe(pair.target);
+  await expect(page.locator("dialog ol.route li")).toHaveCount(
+    plays[0].route.length,
+  );
 
   await page.getByRole("button", { name: "Share" }).click();
   const text = await page.evaluate(() => navigator.clipboard.readText());
@@ -177,18 +191,34 @@ test("plays today's pair end to end and shares a spoiler-free card", async ({
   for (const t of routes.route.slice(1)) expect(text).not.toContain(t);
 });
 
-test("rejects a typed topic the current article doesn't link to", async ({
+test("searching an unrelated article still adds it, with its intro links, for one hop", async ({
   page,
 }) => {
   await mockWorld(page);
   await page.goto("/?e2e=1");
   await page.getByRole("button", { name: "Play", exact: true }).click();
-  await page.locator("#sprout-input").fill(pair.target);
-  await page.getByRole("button", { name: "SPROUT" }).click();
-  if (!links(pair.start).includes(pair.target)) {
-    await expect(page.locator("#toast")).toContainText("doesn't link to");
-    await expect(page.locator("#counter")).toHaveText(`0 / par ${pair.par}`);
-  }
+  await expect(page.locator("#counter")).toHaveText(`0 / par ${pair.par}`);
+  const before = await page.evaluate(() =>
+    (window as any).__sixhops.nodeCount(),
+  );
+  await add(page, "Island nation");
+  await expect(page.locator("#counter")).toHaveText(`1 / par ${pair.par}`);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__sixhops.nodeCount()))
+    .toBe(before + 3);
+  await expect(page.locator("#toast")).toContainText("isn't linked");
+});
+
+test("unknown articles are rejected without costing a hop", async ({
+  page,
+}) => {
+  await mockWorld(page);
+  await page.goto("/?e2e=1");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.locator("#sprout-input").fill("Zzzz no such article");
+  await page.getByRole("button", { name: "ADD" }).click();
+  await expect(page.locator("#toast")).toContainText("No article called");
+  await expect(page.locator("#counter")).toHaveText(`0 / par ${pair.par}`);
 });
 
 test("friend opens a challenge, plays the daily first, then the reverse", async ({
@@ -237,10 +267,7 @@ test("friend opens a challenge, plays the daily first, then the reverse", async 
 
   await expect(page.getByRole("heading", { name: "Challenge!" })).toBeVisible();
   await page.getByRole("button", { name: "Play today's daily" }).click();
-  for (const title of routes.route.slice(1)) {
-    await page.locator("#sprout-input").fill(title);
-    await page.getByRole("button", { name: "SPROUT" }).click();
-  }
+  for (const title of routes.route.slice(1)) await add(page, title);
   await expect(page.locator("dialog .big")).toBeVisible({ timeout: 15_000 });
   await page.getByRole("button", { name: "Play the challenge" }).click();
 
@@ -251,13 +278,37 @@ test("friend opens a challenge, plays the daily first, then the reverse", async 
   await expect(page.locator("#counter")).toHaveText(
     `0 / par ${pair.reversePar}`,
   );
-  for (const title of routes.reverseRoute.slice(1)) {
-    await page.locator("#sprout-input").fill(title);
-    await page.getByRole("button", { name: "SPROUT" }).click();
-  }
+  for (const title of routes.reverseRoute.slice(1)) await add(page, title);
   await expect(page.getByRole("heading", { name: /challenge/i })).toBeVisible({
     timeout: 15_000,
   });
   await expect(page.locator("dialog .versus")).toContainText("You");
   expect(reply?.route).toEqual(routes.reverseRoute);
+});
+
+test("the + chip adds more links without costing a hop", async ({ page }) => {
+  await mockWorld(page);
+  await page.goto("/?e2e=1");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.locator("#counter")).toHaveText(`0 / par ${pair.par}`);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__sixhops.settled()))
+    .toBe(true);
+  const before = await page.evaluate(() =>
+    (window as any).__sixhops.nodeCount(),
+  );
+  const rect = await page.evaluate(
+    (t) => (window as any).__sixhops.rectOf(t),
+    `+more:${pair.start}`,
+  );
+  expect(rect).not.toBeNull();
+  const box = (await page.locator("#map").boundingBox())!;
+  await page.mouse.click(
+    box.x + rect.x + rect.w / 2,
+    box.y + rect.y + rect.h / 2,
+  );
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__sixhops.nodeCount()))
+    .toBeGreaterThan(before);
+  await expect(page.locator("#counter")).toHaveText(`0 / par ${pair.par}`);
 });

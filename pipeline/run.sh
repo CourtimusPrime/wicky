@@ -19,11 +19,13 @@ for table in page redirect linktarget pagelinks; do
   curl -sS -C - -A "$UA" -o "enwiki-latest-$table.sql.gz" "$DUMPS/enwiki-latest-$table.sql.gz"
 done
 curl -sS -C - -A "$UA" -o "$PV_FILE" "$PV_URL"
+curl -sS -C - -A "$UA" -o enwiki-latest-pages-articles.xml.bz2 "$DUMPS/enwiki-latest-pages-articles.xml.bz2"
 
 (cd "$REPO/pipeline/graph" && cargo build --release)
 node "$REPO/pipeline/scripts/fetch_vital.ts"
 
 "$BIN" graph --dumps "$WORK/dumps" --out "$WORK/graph"
+"$BIN" lead --articles "$WORK/dumps/enwiki-latest-pages-articles.xml.bz2" --graph "$WORK/graph"
 "$BIN" views --pageviews "$WORK/dumps/$PV_FILE" --graph "$WORK/graph"
 rm -rf "$WORK/out/shards"
 "$BIN" build --graph "$WORK/graph" --config "$REPO/pipeline/config" --out "$WORK/out" \

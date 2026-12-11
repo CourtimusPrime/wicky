@@ -5,13 +5,19 @@ import { routeTiers, score, shareText } from "./core/scoring.ts";
 import type { DailyPair, Schedule } from "./core/types.ts";
 import { type Challenge, type PlaySubmission, server } from "./data/server.ts";
 import {
-  cachedNode,
-  checkSprout,
+  describeArticles,
   getNode,
   loadSchedule,
-  suggestions,
+  moreLinks,
+  outlinks,
+  resolveArticle,
+  searchArticles,
 } from "./data/source.ts";
-import { Session } from "./game/session.ts";
+import { step } from "./game/physics.ts";
+import { MAX_SHARED, Session } from "./game/session.ts";
+
+const LINK_CONCURRENCY = 2;
+
 import {
   currentStreak,
   load,
@@ -19,7 +25,7 @@ import {
   recordPlay,
   save,
 } from "./game/storage.ts";
-import { Renderer } from "./render/renderer.ts";
+import { MORE_PREFIX, Renderer } from "./render/renderer.ts";
 import { setMuted, sfx } from "./render/sfx.ts";
 import { button, closeModal, dom, el, openModal, toast } from "./ui/dom.ts";
 import {
@@ -52,22 +58,61 @@ function updateHud(): void {
     el("b", {}, pair.target),
   );
   dom.counter.textContent = `${hops} / par ${pair.par}`;
-  dom.input.placeholder = session.won
-    ? "Solved!"
-    : `Linked from ${session.focus}…`;
+  dom.input.placeholder = session.won ? "Solved!" : "Search any article…";
   dom.input.disabled = session.won;
 }
 
-function fitAround(title: string): void {
+let energy = Number.POSITIVE_INFINITY;
+let dragging: string | null = null;
+
+function wake(): void {
+  energy = Number.POSITIVE_INFINITY;
+}
+
+function followNode(title: string): void {
   const node = session?.nodes.get(title);
-  if (!session || !node) return;
-  const near = [node, ...node.children.map((c) => session!.nodes.get(c)!)];
-  renderer.fit(near);
+  if (node) renderer.follow(node.x, node.y);
 }
 
 function frame(now: number): void {
-  if (session) renderer.draw(session, now);
+  if (session) {
+    if (energy > 0.02 || dragging)
+      energy = step(session.nodes, 1 / renderer.zoom, session.edges());
+    renderer.draw(session, now);
+  }
   requestAnimationFrame(frame);
+}
+
+function select(title: string): void {
+  if (!session?.select(title)) return;
+  sfx.tap();
+  followNode(title);
+  updateHud();
+}
+
+async function more(title: string): Promise<void> {
+  if (!session || busy || !session.hasMore(title)) return;
+  const s = session;
+  const key = MORE_PREFIX + title;
+  busy = true;
+  renderer.loading.add(key);
+  try {
+    if (s.needsLiveMore(title)) {
+      const extra = await moreLinks(title, new Set(s.nodes.keys()));
+      s.addLiveMore(title, extra);
+    }
+    const added = s.revealMore(title, performance.now());
+    if (added) {
+      sfx.sprout();
+      wake();
+    } else toast(`No more links from ${title}`);
+  } catch (err) {
+    sfx.nope();
+    toast(`Couldn't reach Wikipedia: ${(err as Error).message}`, true);
+  } finally {
+    renderer.loading.delete(key);
+    busy = false;
+  }
 }
 
 async function startGame(pair: DailyPair): Promise<void> {
@@ -76,8 +121,9 @@ async function startGame(pair: DailyPair): Promise<void> {
     const start = await getNode(pair.start);
     session = new Session(pair, start, performance.now());
     renderer.jump(0, 0);
-    fitAround(session.focus);
+    wake();
     updateHud();
+    void pumpLinks();
     sfx.sprout();
   } catch (err) {
     toast(`Could not load the puzzle: ${(err as Error).message}`, true);
@@ -96,7 +142,8 @@ async function expand(title: string): Promise<void> {
     const s = session;
     s.expand(data, performance.now());
     const node = s.nodes.get(title)!;
-    fitAround(title);
+    followNode(title);
+    wake();
     const tier = tierOf(data.views);
     if (tier >= 3) {
       sfx.rare(tier);
@@ -104,6 +151,7 @@ async function expand(title: string): Promise<void> {
     } else sfx.sprout();
     if (data.hub) toast(`${title} is a hub: +1 hop`);
     updateHud();
+    void pumpLinks();
     if (s.won) await finish();
   } catch (err) {
     sfx.nope();
@@ -114,45 +162,102 @@ async function expand(title: string): Promise<void> {
   }
 }
 
-async function sproutTyped(text: string): Promise<void> {
-  if (!session || busy || session.won) return;
-  const from = session.focus;
-  const existing = session.nodes.get(text);
-  if (existing && !existing.expanded) return expand(text);
-  let sprouted: string | null = null;
+const linkJobs = new Map<string, Promise<void>>();
+let pumping = false;
+
+function loadLinks(title: string): Promise<void> {
+  let job = linkJobs.get(title);
+  if (!job) {
+    job = outlinks(title)
+      .catch(() => [] as string[])
+      .then((list) => {
+        if (session?.nodes.has(title)) {
+          session.setLinks(title, list);
+          wake();
+        }
+      });
+    linkJobs.set(title, job);
+  }
+  return job;
+}
+
+async function pumpLinks(): Promise<void> {
+  if (pumping) return;
+  pumping = true;
+  try {
+    while (session) {
+      const next = session
+        .missingLinks()
+        .filter((t) => !linkJobs.has(t))
+        .slice(0, LINK_CONCURRENCY);
+      if (!next.length) break;
+      await Promise.all(next.map(loadLinks));
+    }
+  } finally {
+    pumping = false;
+  }
+}
+
+function clearSearch(): void {
+  dom.input.value = "";
+  dom.suggest.replaceChildren();
+}
+
+async function searchAdd(text: string): Promise<void> {
+  if (!session || busy || session.won || !text.trim()) return;
+  const s = session;
   busy = true;
   try {
-    const result = await checkSprout(from, text);
-    if (!result.ok) {
+    const title = await resolveArticle(text);
+    if (!title) {
       sfx.nope();
-      toast(result.reason, true);
+      toast(`No article called “${text.trim()}”`, true);
       return;
     }
-    const known = session.nodes.get(result.title);
-    if (known?.expanded) {
-      toast(`${result.title} is already on your map`);
+    clearSearch();
+    const existing = s.nodes.get(title);
+    if (existing) {
+      if (!existing.expanded) {
+        busy = false;
+        await expand(title);
+        return;
+      } else {
+        select(title);
+        toast(`${title} is already on your board`);
+      }
       return;
     }
-    if (!known) {
-      const rec = await cachedNode(result.title);
-      session.sprout(
-        from,
-        {
-          title: result.title,
-          views: rec?.views ?? 0,
-          vital: rec?.vital ?? false,
-          hub: rec?.hub ?? false,
-        },
-        performance.now(),
-      );
-    }
-    dom.input.value = "";
-    dom.suggest.replaceChildren();
-    sprouted = result.title;
+    renderer.loading.add(title);
+    const [data, links] = await Promise.all([getNode(title), outlinks(title)]);
+    await Promise.all(
+      [...s.nodes.values()]
+        .filter((n) => n.visited)
+        .map((n) => loadLinks(n.article.title)),
+    );
+    const now = performance.now();
+    const result = s.search(data, links, now);
+    if (result.shared.length) {
+      const top = result.shared.slice(0, MAX_SHARED).map((x) => x.title);
+      s.attachShared(title, await describeArticles(top), now);
+      toast(`${title} shares ${top.join(", ")} with your board`);
+    } else if (!result.connected) {
+      s.revealChildren(title, now);
+      toast(`${title} isn't linked to your board yet`);
+    } else toast(`${title} links into your board`);
+    renderer.loading.delete(title);
+    followNode(title);
+    wake();
+    sfx.sprout();
+    if (data.hub) toast(`${title} is a hub: +1 hop`);
+    updateHud();
+    void pumpLinks();
+    if (s.won) await finish();
+  } catch (err) {
+    sfx.nope();
+    toast(`Couldn't reach Wikipedia: ${(err as Error).message}`, true);
   } finally {
     busy = false;
   }
-  if (sprouted) await expand(sprouted);
 }
 
 function playRecord(day: number): PlayRecord {
@@ -310,67 +415,111 @@ async function startDaily(): Promise<void> {
 }
 
 function bindInput(): void {
-  let down: { x: number; y: number; id: number } | null = null;
+  let down: { x: number; y: number; id: number; hit: string | null } | null =
+    null;
   let moved = false;
   const pointers = new Map<number, { x: number; y: number }>();
   let pinch = 0;
+  const local = (e: PointerEvent) => {
+    const rect = dom.map.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
+  const release = () => {
+    const node = dragging ? session?.nodes.get(dragging) : null;
+    if (node && node.parent !== null) node.pinned = false;
+    dragging = null;
+  };
   dom.map.addEventListener("pointerdown", (e) => {
     dom.map.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
-      down = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      const p = local(e);
+      down = {
+        x: e.clientX,
+        y: e.clientY,
+        id: e.pointerId,
+        hit: renderer.hitTest(p.x, p.y),
+      };
       moved = false;
     } else if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       pinch = Math.hypot(a.x - b.x, a.y - b.y);
       moved = true;
+      release();
     }
   });
   dom.map.addEventListener("pointermove", (e) => {
     const prev = pointers.get(e.pointerId);
-    if (!prev) return;
+    if (!prev) {
+      if (e.pointerType === "mouse") {
+        const p = local(e);
+        const hit = renderer.hitTest(p.x, p.y);
+        renderer.hover = hit && !hit.startsWith(MORE_PREFIX) ? hit : null;
+        dom.map.style.cursor = hit ? "pointer" : "grab";
+      }
+      return;
+    }
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       if (pinch) renderer.zoomBy(d / pinch);
+      wake();
       pinch = d;
       return;
     }
     if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6)
       moved = true;
-    if (moved) renderer.pan(e.clientX - prev.x, e.clientY - prev.y);
+    if (!moved) return;
+    const node =
+      down?.hit && !down.hit.startsWith(MORE_PREFIX)
+        ? session?.nodes.get(down.hit)
+        : null;
+    if (node && node.parent !== null) {
+      dragging = node.article.title;
+      node.pinned = true;
+      const p = local(e);
+      const w = renderer.toWorld(p.x, p.y);
+      node.x = w.x;
+      node.y = w.y;
+      wake();
+    } else renderer.pan(e.clientX - prev.x, e.clientY - prev.y);
   });
   const up = (e: PointerEvent) => {
     pointers.delete(e.pointerId);
-    if (down?.id === e.pointerId && !moved) {
-      const rect = dom.map.getBoundingClientRect();
-      const title = renderer.hitTest(
-        e.clientX - rect.left,
-        e.clientY - rect.top,
-      );
-      if (title) void expand(title);
+    if (down?.id === e.pointerId && !moved && down.hit) {
+      const hit = down.hit;
+      if (hit.startsWith(MORE_PREFIX)) void more(hit.slice(MORE_PREFIX.length));
+      else if (session?.canExpand(hit)) void expand(hit);
+      else select(hit);
     }
-    if (pointers.size === 0) down = null;
+    if (pointers.size === 0) {
+      down = null;
+      release();
+      wake();
+    }
   };
   dom.map.addEventListener("pointerup", up);
   dom.map.addEventListener("pointercancel", up);
   dom.map.addEventListener("wheel", (e) => {
     e.preventDefault();
     renderer.zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1);
+    wake();
   });
   window.addEventListener("resize", () => renderer.resize());
 
   dom.form.addEventListener("submit", (e) => {
     e.preventDefault();
-    void sproutTyped(dom.input.value);
+    void searchAdd(dom.input.value);
   });
   let suggestTimer = 0;
   dom.input.addEventListener("input", () => {
     clearTimeout(suggestTimer);
     suggestTimer = window.setTimeout(async () => {
       if (!session) return;
-      const items = await suggestions(session.focus, dom.input.value);
+      const query = dom.input.value;
+      const items = await searchArticles(query);
+      if (dom.input.value !== query || !query.trim()) return;
       dom.suggest.replaceChildren(
         ...items.map((t) =>
           el(
@@ -379,7 +528,7 @@ function bindInput(): void {
             button(t, () => {
               dom.input.value = t;
               dom.suggest.replaceChildren();
-              void sproutTyped(t);
+              void searchAdd(t);
             }),
           ),
         ),
@@ -419,7 +568,11 @@ async function boot(): Promise<void> {
 
 if (new URLSearchParams(location.search).has("e2e")) {
   Object.assign(window, {
-    __sixhops: { rectOf: (title: string) => renderer.rectOf(title) },
+    __sixhops: {
+      rectOf: (title: string) => renderer.rectOf(title),
+      settled: () => energy <= 0.02,
+      nodeCount: () => session?.nodes.size ?? 0,
+    },
   });
 }
 

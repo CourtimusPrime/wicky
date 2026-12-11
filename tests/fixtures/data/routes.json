@@ -1,16 +1,15 @@
 {
   "route": [
-    "British Empire",
-    "Charles III",
-    "Elizabeth II",
-    "Jerry Rawlings",
-    "Robert Mugabe"
+    "Linguistics",
+    "Stylistics",
+    "Discourse",
+    "Michel Foucault",
+    "Homophobia"
   ],
   "reverseRoute": [
-    "Robert Mugabe",
-    "Jeffrey Epstein",
-    "Power of attorney",
-    "English-speaking world",
-    "British Empire"
+    "Homophobia",
+    "Sexual orientation",
+    "Anthropology",
+    "Linguistics"
   ]
 }

@@ -1,36 +1,33 @@
 # Blockers: steps only you can do
 
-Every phase of [dev/PLAN.md](dev/PLAN.md) is built and verified locally:
+Every phase of [dev/PLAN.md](dev/PLAN.md) is built and verified locally, including the Dec 11 redesign:
 
-- the client
+- the physics pixel-art map
+- intro-link branches with "+ more"
+- search for any article, with cross-links and shared references
 - the data pipeline: one command, `pipeline/run.sh`, on the thinkpad
-- the Worker API with D1, run under `wrangler dev`
+- the Worker API with D1
 - the reverse challenge
-- analytics: completion rate, median time, hops vs par
+- analytics
 
-What is left needs your account, money or approval.
+What is left needs your money or approval.
 
-## 1. Pick the Cloudflare account
+## 1. Cloudflare account: done
 
-Wrangler on this Mac is logged in to the **NCZ Group** account (work), so I created nothing there.
-
-- To use a personal account, run `pnpm exec wrangler logout`, then `pnpm exec wrangler login`, and sign in with that account in the browser.
-- To use NCZ Group anyway, say so in chat.
-
-I'll verify with `pnpm exec wrangler whoami` that the account name is the one you chose.
+`pnpm exec wrangler whoami` shows the personal account **Court** (verified Dec 11, 2026).
 
 ## 2. Register sixhops.xyz
 
-This is a paid purchase. Buy it at <https://dash.cloudflare.com/?to=/:account/domains/register> in the account from step 1. If you use another registrar, point its nameservers at Cloudflare.
+This is a paid purchase. Buy it at <https://dash.cloudflare.com/?to=/:account/domains/register> in the Court account. If you use another registrar, point its nameservers at Cloudflare.
 
 I'll verify with `dig +short NS sixhops.xyz` that it returns Cloudflare nameservers.
 
 ## 3. Approve the first deploy
 
-After steps 1 and 2, say "deploy" in chat. I will then run:
+After step 2, say "deploy" in chat. I will then run:
 
-1. `SIXHOPS_LAUNCH=<deploy day + 1> pipeline/run.sh` on the thinkpad. The schedule is currently built for a Dec 11, 2026 launch; a later launch would open on a Day number above 1. The build step alone takes about 20 seconds.
-2. `scripts/sync-data.sh`, to pull shards, schedule and test fixture to this Mac.
+1. `SIXHOPS_LAUNCH=<deploy day + 1> pipeline/run.sh` on the thinkpad, if launch is later than Dec 12, 2026; the current schedule starts then. The build step alone takes about 20 seconds.
+2. `scripts/sync-data.sh`, to pull shards (215 MB), schedule and test fixture to this Mac.
 3. `node scripts/setup-cloudflare.ts`, which creates the `sixhops` D1 database, writes its ID into `wrangler.jsonc` and adds the sixhops.xyz custom-domain route.
 4. `scripts/deploy.sh`, which runs typecheck, lint and tests, builds, applies the D1 migrations remotely and runs `wrangler deploy`.
 

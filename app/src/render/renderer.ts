@@ -285,7 +285,7 @@ export class Renderer {
       const [x1, y1] = this.screen(b.x, b.y);
       const lit = onPath(from, to);
       const near = from === glowTarget || to === glowTarget;
-      if (!lit && !near && !b.sharedRef && !(a.visited && b.visited)) continue;
+      if (!lit && !near) continue;
       this.ctx.globalAlpha = lit ? 1 : near ? 0.75 : CROSS_ALPHA;
       this.line(
         x0,

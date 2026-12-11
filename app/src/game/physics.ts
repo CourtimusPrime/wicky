@@ -5,12 +5,19 @@ const CHARGE = 1100;
 const CHARGE_RANGE = 180;
 const LINK_STRENGTH = 0.9;
 const REST = 54;
-const CROSS_REST = 100;
-const ANCHOR_REST = 190;
-const ANCHOR_CHARGE = 60;
+const ANCHOR_REST = 300;
+const ANCHOR_CHARGE = 180;
+const LEAF_STRENGTH = 0.35;
+const LEAF_PARENT_SHARE = 0.1;
+const CLUSTER_SEPARATION = 2.5;
 const ANCHOR_KIDS = 6;
 const CROSS_WEIGHT = 0.15;
 const VELOCITY_DECAY = 0.45;
+const COOLING_FRICTION = 0.35;
+const MAX_DECAY = 0.85;
+const COLLIDE_PASSES = 2;
+const COLLIDE_STRENGTH = 0.6;
+const BOX_PAD = 4;
 const CENTER = 0.01;
 const MAX_SPEED = 10;
 const LABEL_H = 22;
@@ -44,16 +51,33 @@ export function step(
   const widths = list.map((node) => footprint(node) * labelScale);
   const labelH = LABEL_H * labelScale;
 
+  const parentOf = list.map((node) =>
+    node.parent === null ? -1 : (index.get(node.parent) ?? -1),
+  );
+  const cluster = list.map((node, i) =>
+    node.visited || parentOf[i] < 0 ? i : parentOf[i],
+  );
+
+  for (let i = 0; i < n; i++) {
+    const j = parentOf[i];
+    if (j < 0 || list[i].visited) continue;
+    const rest = REST + Math.min(30, list[j].children.length * 1.5);
+    const dx = list[i].x - list[j].x;
+    const dy = list[i].y - list[j].y;
+    const d = Math.hypot(dx, dy) || 0.01;
+    const pull = ((d - rest) / d) * LEAF_STRENGTH * alpha;
+    fx[i] -= dx * pull * (1 - LEAF_PARENT_SHARE);
+    fy[i] -= dy * pull * (1 - LEAF_PARENT_SHARE);
+    fx[j] += dx * pull * LEAF_PARENT_SHARE;
+    fy[j] += dy * pull * LEAF_PARENT_SHARE;
+  }
+
   const links: [number, number, number][] = [];
   const degree = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    const p = list[i].parent;
-    const j = p === null ? undefined : index.get(p);
-    if (j === undefined) continue;
-    const rest = list[i].visited
-      ? ANCHOR_REST
-      : REST + Math.min(40, list[j].children.length * 2);
-    links.push([j, i, rest]);
+    const j = parentOf[i];
+    if (j < 0 || !list[i].visited) continue;
+    links.push([j, i, ANCHOR_REST]);
     degree[i]++;
     degree[j]++;
   }
@@ -62,8 +86,8 @@ export function step(
     const i = index.get(from);
     const j = index.get(to);
     if (i === undefined || j === undefined) continue;
-    const anchors = list[i].visited && list[j].visited;
-    links.push([i, j, anchors ? ANCHOR_REST * 1.3 : CROSS_REST]);
+    if (!list[i].visited || !list[j].visited) continue;
+    links.push([i, j, ANCHOR_REST * 1.3]);
     degree[i]++;
     degree[j]++;
   }
@@ -89,12 +113,13 @@ export function step(
 
   for (const [i, j, dx, dy, d2] of pairs) {
     const d = Math.sqrt(d2);
-    let f = d2 > CHARGE_RANGE * CHARGE_RANGE ? 0 : CHARGE / Math.max(d2, 64);
+    const apart = cluster[i] === cluster[j] ? 1 : CLUSTER_SEPARATION;
+    let f =
+      d2 > CHARGE_RANGE * CHARGE_RANGE
+        ? 0
+        : (CHARGE * apart) / Math.max(d2, 64);
     if (weight[i] && weight[j])
       f += (ANCHOR_CHARGE * weight[i] * weight[j]) / Math.max(d, 40);
-    const ox = (widths[i] + widths[j]) / 2 - Math.abs(dx);
-    const oy = labelH - Math.abs(dy);
-    if (ox > 0 && oy > 0) f += Math.min(ox, oy) * 0.6;
     f *= alpha;
     const ux = dx / d;
     const uy = dy / d;
@@ -118,6 +143,10 @@ export function step(
     fy[i] += dy * pull * (1 - bias);
   });
 
+  const decay = Math.min(
+    MAX_DECAY,
+    VELOCITY_DECAY + (1 - alpha) * COOLING_FRICTION,
+  );
   let energy = 0;
   for (let i = 0; i < n; i++) {
     const node = list[i];
@@ -126,10 +155,8 @@ export function step(
       node.vy = 0;
       continue;
     }
-    node.vx =
-      (node.vx + fx[i] - node.x * CENTER * alpha) * (1 - VELOCITY_DECAY);
-    node.vy =
-      (node.vy + fy[i] - node.y * CENTER * alpha) * (1 - VELOCITY_DECAY);
+    node.vx = (node.vx + fx[i] - node.x * CENTER * alpha) * (1 - decay);
+    node.vy = (node.vy + fy[i] - node.y * CENTER * alpha) * (1 - decay);
     const speed = Math.hypot(node.vx, node.vy);
     if (speed > MAX_SPEED) {
       node.vx = (node.vx / speed) * MAX_SPEED;
@@ -139,7 +166,49 @@ export function step(
     node.y += node.vy;
     energy += node.vx * node.vx + node.vy * node.vy;
   }
+
+  for (let pass = 0; pass < COLLIDE_PASSES; pass++)
+    collide(list, widths, labelH);
   return energy;
+}
+
+export function collide(
+  list: MapNode[],
+  widths: number[],
+  labelH: number,
+): number {
+  let overlaps = 0;
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    for (let j = i + 1; j < list.length; j++) {
+      const b = list[j];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const ox = (widths[i] + widths[j]) / 2 + BOX_PAD - Math.abs(dx);
+      if (ox <= 0) continue;
+      const oy = labelH + BOX_PAD - Math.abs(dy);
+      if (oy <= 0) continue;
+      overlaps++;
+      const shareA = a.pinned ? 0 : b.pinned ? 1 : 0.5;
+      const shareB = b.pinned ? 0 : a.pinned ? 1 : 0.5;
+      if (ox < oy) {
+        const sign = dx > 0 || (dx === 0 && i < j) ? 1 : -1;
+        const push = ox * COLLIDE_STRENGTH * sign;
+        a.x -= push * shareA;
+        b.x += push * shareB;
+        a.vx *= 0.5;
+        b.vx *= 0.5;
+      } else {
+        const sign = dy > 0 || (dy === 0 && i < j) ? 1 : -1;
+        const push = oy * COLLIDE_STRENGTH * sign;
+        a.y -= push * shareA;
+        b.y += push * shareB;
+        a.vy *= 0.5;
+        b.vy *= 0.5;
+      }
+    }
+  }
+  return overlaps;
 }
 
 export function settle(

@@ -179,3 +179,5 @@ Playtest feedback: the map felt rigid, both visually and in how few options a pl
 - Layout modelled on Obsidian's graph view (d3-force style): alpha cooling, link strength divided by the smaller endpoint degree, constant repulsion, and zoom toward the cursor.
 - Visited articles act as cluster anchors: long-range repulsion between them, scaled by child count, and a 190-unit tether to their parent.
 - Labels: deeper levels fade as you zoom out, and labels unrelated to the selected or hovered article dim to 35%.
+- No rolling: label overlap is resolved by axis-aligned box collision (position correction, no added momentum) instead of a radial push, and friction rises as the layout cools.
+- Clusters: branches have a firm 54-unit tether to their own parent and are never pulled by cross-links. Anchors sit 300 units apart, and nodes in different clusters repel 2.5× harder. Cross-links are drawn only on the glowing path or when they touch the selected or hovered article.

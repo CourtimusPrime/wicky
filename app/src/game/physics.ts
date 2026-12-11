@@ -5,7 +5,8 @@ const CHARGE = 1100;
 const CHARGE_RANGE = 180;
 const LINK_STRENGTH = 0.9;
 const REST = 54;
-const ANCHOR_REST = 300;
+const LEAF_ARC = 72;
+const ANCHOR_REST = 380;
 const ANCHOR_CHARGE = 180;
 const LEAF_STRENGTH = 0.35;
 const LEAF_PARENT_SHARE = 0.1;
@@ -28,6 +29,15 @@ export const ALPHA_MIN = 0.002;
 
 function footprint(n: MapNode): number {
   return Math.max(18, shortLabel(n.article.title).length * CHAR_W + 6);
+}
+
+export function slotAngle(
+  k: number,
+  count: number,
+  back: number | null,
+): number {
+  if (back === null) return -Math.PI / 2 + (2 * Math.PI * k) / count;
+  return back + (2 * Math.PI * (k + 1)) / (count + 1);
 }
 
 export interface StepOptions {
@@ -58,18 +68,27 @@ export function step(
     node.visited || parentOf[i] < 0 ? i : parentOf[i],
   );
 
-  for (let i = 0; i < n; i++) {
-    const j = parentOf[i];
-    if (j < 0 || list[i].visited) continue;
-    const rest = REST + Math.min(30, list[j].children.length * 1.5);
-    const dx = list[i].x - list[j].x;
-    const dy = list[i].y - list[j].y;
-    const d = Math.hypot(dx, dy) || 0.01;
-    const pull = ((d - rest) / d) * LEAF_STRENGTH * alpha;
-    fx[i] -= dx * pull * (1 - LEAF_PARENT_SHARE);
-    fy[i] -= dy * pull * (1 - LEAF_PARENT_SHARE);
-    fx[j] += dx * pull * LEAF_PARENT_SHARE;
-    fy[j] += dy * pull * LEAF_PARENT_SHARE;
+  for (let j = 0; j < n; j++) {
+    const parent = list[j];
+    const leaves = parent.children
+      .map((t) => index.get(t))
+      .filter((i): i is number => i !== undefined && !list[i].visited);
+    if (!leaves.length) continue;
+    const g = parentOf[j];
+    const back =
+      g >= 0 ? Math.atan2(list[g].y - parent.y, list[g].x - parent.x) : null;
+    const radius = Math.max(REST, (leaves.length * LEAF_ARC) / (2 * Math.PI));
+    leaves.forEach((i, k) => {
+      const angle = slotAngle(k, leaves.length, back);
+      const tx = parent.x + Math.cos(angle) * radius;
+      const ty = parent.y + Math.sin(angle) * radius;
+      const ex = (tx - list[i].x) * LEAF_STRENGTH * alpha;
+      const ey = (ty - list[i].y) * LEAF_STRENGTH * alpha;
+      fx[i] += ex * (1 - LEAF_PARENT_SHARE);
+      fy[i] += ey * (1 - LEAF_PARENT_SHARE);
+      fx[j] -= ex * LEAF_PARENT_SHARE;
+      fy[j] -= ey * LEAF_PARENT_SHARE;
+    });
   }
 
   const links: [number, number, number][] = [];
@@ -168,7 +187,7 @@ export function step(
   }
 
   for (let pass = 0; pass < COLLIDE_PASSES; pass++)
-    collide(list, widths, labelH);
+    collide(list, widths, labelH, Math.min(1, 0.2 + alpha * 2));
   return energy;
 }
 
@@ -176,6 +195,7 @@ export function collide(
   list: MapNode[],
   widths: number[],
   labelH: number,
+  strength = 1,
 ): number {
   let overlaps = 0;
   for (let i = 0; i < list.length; i++) {
@@ -193,14 +213,14 @@ export function collide(
       const shareB = b.pinned ? 0 : a.pinned ? 1 : 0.5;
       if (ox < oy) {
         const sign = dx > 0 || (dx === 0 && i < j) ? 1 : -1;
-        const push = ox * COLLIDE_STRENGTH * sign;
+        const push = ox * COLLIDE_STRENGTH * strength * sign;
         a.x -= push * shareA;
         b.x += push * shareB;
         a.vx *= 0.5;
         b.vx *= 0.5;
       } else {
         const sign = dy > 0 || (dy === 0 && i < j) ? 1 : -1;
-        const push = oy * COLLIDE_STRENGTH * sign;
+        const push = oy * COLLIDE_STRENGTH * strength * sign;
         a.y -= push * shareA;
         b.y += push * shareB;
         a.vy *= 0.5;

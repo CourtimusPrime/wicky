@@ -1,6 +1,7 @@
 import { HUB_PENALTY } from "../core/config.ts";
 import { fnv1a } from "../core/shard.ts";
 import type { Article, ArticleNode, DailyPair } from "../core/types.ts";
+import { slotAngle } from "./physics.ts";
 
 export const FIRST_BATCH = 10;
 export const MORE_BATCH = 8;
@@ -315,25 +316,21 @@ export class Session {
 
   private addChildren(parent: MapNode, items: Article[], now: number): void {
     const grand = parent.parent ? this.nodes.get(parent.parent) : null;
-    const away = grand
-      ? Math.atan2(parent.y - grand.y, parent.x - grand.x)
-      : -Math.PI / 2;
-    const spread = grand ? Math.PI : Math.PI * 2;
-    items.forEach((a, i) => {
-      if (this.nodes.has(a.title)) return;
-      const angle =
-        away -
-        spread / 2 +
-        (spread * (i + 0.5)) / items.length +
-        this.jitter(a.title) * 0.4;
+    const back = grand
+      ? Math.atan2(grand.y - parent.y, grand.x - parent.x)
+      : null;
+    const fresh = items.filter((a) => !this.nodes.has(a.title));
+    for (const a of fresh) parent.children.push(a.title);
+    const leaves = parent.children.filter((t) => !this.nodes.get(t)?.visited);
+    for (const a of fresh) {
+      const angle = slotAngle(leaves.indexOf(a.title), leaves.length, back);
       const x = parent.x + Math.cos(angle) * SPAWN_RADIUS;
       const y = parent.y + Math.sin(angle) * SPAWN_RADIUS;
       this.nodes.set(
         a.title,
         this.makeNode(a, parent, x, y, parent.depth + 1, now),
       );
-      parent.children.push(a.title);
-    });
+    }
   }
 
   private makeNode(

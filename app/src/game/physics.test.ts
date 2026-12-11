@@ -51,3 +51,19 @@ describe("physics layout", () => {
     expect(Math.max(...moved)).toBeLessThan(2);
   });
 });
+
+describe("asterisk fan-out", () => {
+  it("spreads a parent's branches all the way round it", () => {
+    const s = board();
+    const parent = s.nodes.get("Root article 2")!;
+    const angles = parent.children
+      .map((t) => s.nodes.get(t)!)
+      .filter((n) => !n.visited)
+      .map((n) => Math.atan2(n.y - parent.y, n.x - parent.x))
+      .sort((p, q) => p - q);
+    const gaps = angles.map((a, i) =>
+      i === 0 ? a + 2 * Math.PI - angles[angles.length - 1] : a - angles[i - 1],
+    );
+    expect(Math.max(...gaps)).toBeLessThan((100 * Math.PI) / 180);
+  });
+});

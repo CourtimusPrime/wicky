@@ -24,8 +24,6 @@ import { MAX_SHARED, Session } from "./game/session.ts";
 
 const LINK_CONCURRENCY = 2;
 const DRAG_HEAT = 0.3;
-const ZOOM_HEAT = 0.1;
-const MAX_LABEL_SCALE = 1.4;
 const GUIDE_NARROW = 560;
 
 import {
@@ -114,7 +112,6 @@ function frame(now: number): void {
     if (alpha > ALPHA_MIN) {
       step(session.nodes, {
         alpha,
-        labelScale: Math.min(MAX_LABEL_SCALE, 1 / renderer.zoom),
         cross: session.edges(),
       });
       alpha *= 1 - ALPHA_DECAY;
@@ -597,7 +594,6 @@ function bindInput(): void {
           (a.y + b.y) / 2 - r.top,
         );
       }
-      wake(ZOOM_HEAT);
       pinch = d;
       return;
     }
@@ -642,7 +638,6 @@ function bindInput(): void {
       e.clientX - r.left,
       e.clientY - r.top,
     );
-    wake(ZOOM_HEAT);
   });
   window.addEventListener("resize", () => {
     renderer.resize();

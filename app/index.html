@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#12132a" />
+    <meta name="description" content="SixHops: connect two Wikipedia topics by growing a mind map of links. A new pair every day." />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>SixHops</title>
+  </head>
+  <body>
+    <div id="app">
+      <header class="hud">
+        <div class="brand">SIXHOPS</div>
+        <div class="pair" id="pair" aria-live="polite"></div>
+        <div class="counter" id="counter"></div>
+        <button class="icon" id="mute" type="button" aria-label="Toggle sound">♪</button>
+        <button class="icon" id="help" type="button" aria-label="How to play">?</button>
+      </header>
+      <canvas id="map" aria-label="Mind map of Wikipedia links"></canvas>
+      <div class="toast" id="toast" role="status"></div>
+      <form class="sprout" id="sprout" autocomplete="off">
+        <ul class="suggest" id="suggest"></ul>
+        <input id="sprout-input" name="topic" type="text" enterkeyhint="go" aria-label="Type a linked topic" />
+        <button type="submit">SPROUT</button>
+      </form>
+      <dialog id="modal"></dialog>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

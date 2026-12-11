@@ -23,6 +23,19 @@ Milestones:
 | Backend/DB               | Cloudflare Workers + D1                                |
 | Hosting                  | Cloudflare Pages at sixhops.xyz                        |
 
+## Build notes (Dec 10, 2026)
+
+- Hosting uses Workers Static Assets (Cloudflare's successor to Pages): one Worker serves `/api/*` and the static client plus data shards in one deploy. Limits checked: 20,000 files and 25 MiB per file on the free plan.
+- Graph data is served as 4,096 JSON shards keyed by FNV-1a of the title, covering articles with ≥1,000 monthly views plus all Vital Articles. Everything else falls back to the live Wikipedia API.
+- Vital Articles pages live at `Wikipedia:Vital articles/Level 2`, `Level 3` and `Level 4/<Section>`; the `/Level/N` paths are redirects.
+- Countries for the hub list come from Wikidata (instance of sovereign state), plus in-degree and date-title rules and `pipeline/config/hubs_add.txt`.
+- Pagelinks dump uses `pl_target_id` into `linktarget` (verified on the Dec 2026 dump). The parser reads column positions from each dump's `CREATE TABLE`.
+- Phase 1's live-API slice became a fixture extracted from the real build (`pipeline/scripts/build_slice.ts`), used by the e2e tests.
+- Hops count every expansion, including backtracking; the share card shows one emoji per article on the final route.
+- Dec 2026 dumps write one tuple per line after `INSERT INTO … VALUES`; the parser handles both layouts.
+- Citation and authority-control links (ISBN, DOI, PMID…) are never shown as branches: `pipeline/config/excluded.txt`.
+- First full build (Dec 3 dump, Nov 2026 pageviews): 7.27M articles, 718M links, 647,763-article universe, 445 hubs, 164 MB of shards, 365 pairs. Graph 4 min 20 s, pageviews 47 s, build 20 s on the thinkpad.
+
 ## Phase 1 – Vertical slice (M1)
 
 Deliverables:

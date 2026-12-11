@@ -2,3 +2,10 @@
 __pycache__/
 node_modules/
 .DS_Store
+dist/
+.wrangler/
+test-results/
+playwright-report/
+pipeline/graph/target/
+pipeline/out/
+app/public/data/

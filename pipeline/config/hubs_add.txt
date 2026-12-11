@@ -1,0 +1,11 @@
+# Titles always treated as hubs (+1 hop), one per line
+United States
+United Kingdom
+European Union
+English language
+World War II
+World War I
+Association football
+The New York Times
+International Standard Book Number
+Digital object identifier

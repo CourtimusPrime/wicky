@@ -1,0 +1,34 @@
+# Never shown as branches (citation/identifier links). Still typeable.
+ISBN
+ISSN
+Doi (identifier)
+PMID (identifier)
+PMC (identifier)
+Bibcode (identifier)
+S2CID (identifier)
+JSTOR (identifier)
+OCLC (identifier)
+ArXiv (identifier)
+Hdl (identifier)
+Zbl (identifier)
+MR (identifier)
+OSTI (identifier)
+LCCN (identifier)
+ISNI (identifier)
+VIAF (identifier)
+Wayback Machine
+Wikidata
+Wikimedia Commons
+Wikisource
+Wiktionary
+Library of Congress Control Number
+Virtual International Authority File
+Integrated Authority File
+International Standard Name Identifier
+Geographic coordinate system
+Digital object identifier
+PubMed
+PubMed Central
+Semantic Scholar
+Internet Archive
+Help:IPA

@@ -31,12 +31,12 @@ Daily browser puzzle: connect two Wikipedia topics by growing a mind map of link
 
 ## Data flow
 
-1. `pipeline/run.sh` downloads the enwiki `page`, `redirect`, `linktarget` and `pagelinks` dumps plus one month of pageviews, and builds the graph.
-2. Articles with at least `SIXHOPS_MIN_VIEWS` monthly views (default 1,000), plus all Vital Articles, form the universe. Each gets 5 to 8 precomputed shown branches.
-3. Records are written to 4,096 JSON shards keyed by FNV-1a of the title. The client fetches one shard per expansion.
-4. Articles outside the universe, and typed topics, fall back to the live Wikipedia API.
-5. Par is a node-weighted Dijkstra over the shown-branch graph: hop cost = 1 + 0.5 × obscurity + 1 for hubs.
-6. Daily pairs: level 2/3 start, level 4 target, par 4 to 5 in both directions, each target used once.
+1. `pipeline/run.sh` downloads the enwiki `page`, `redirect`, `linktarget`, `pagelinks` and `pages-articles` dumps plus one month of pageviews. It builds the full link graph and the lead-link graph: each article's intro links, extracted by the same algorithm as `app/src/core/lead.ts`.
+2. Articles with at least `SIXHOPS_MIN_VIEWS` monthly views (default 1,000), plus all Vital Articles, form the universe. Each record stores up to 48 intro links in article order.
+3. Records are written to 4,096 JSON shards keyed by FNV-1a of the title. The client fetches one shard per expansion and shows the first 10 links, with + for more.
+4. Articles outside the universe, searched articles and full link lists come from the live Wikipedia API.
+5. Par is a node-weighted Dijkstra over the lead-link graph: hop cost = 1 + 0.5 × obscurity + 1 for hubs.
+6. Daily pairs: level 2/3 start, level 4 target, par 4 to 5 in both directions, each target used once. `practice.json` holds about 35k more scored pairs for the reroll buttons.
 
 ## Pipeline environment
 

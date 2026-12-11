@@ -30,6 +30,15 @@ const $ = <T extends HTMLElement>(id: string) =>
 
 export const dom = {
   pair: $<HTMLDivElement>("pair"),
+  mode: $<HTMLDivElement>("mode"),
+  startTitle: $<HTMLHeadingElement>("start-title"),
+  targetTitle: $<HTMLHeadingElement>("target-title"),
+  rerollStart: $<HTMLButtonElement>("reroll-start"),
+  rerollTarget: $<HTMLButtonElement>("reroll-target"),
+  brandNew: $<HTMLButtonElement>("brand-new"),
+  startLabel: $<HTMLDivElement>("start-label"),
+  targetLabel: $<HTMLDivElement>("target-label"),
+  guideArrow: $<HTMLDivElement>("guide-arrow"),
   counter: $<HTMLDivElement>("counter"),
   mute: $<HTMLButtonElement>("mute"),
   help: $<HTMLButtonElement>("help"),

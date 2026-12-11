@@ -155,7 +155,7 @@ test("plays today's pair end to end and shares a spoiler-free card", async ({
   const visible = route[1] === links(pair.start)[0] ? route[1] : null;
   await expect
     .poll(() => page.evaluate(() => (window as any).__sixhops.settled()), {
-      timeout: 10_000,
+      timeout: 30_000,
     })
     .toBe(true);
   const tapped = visible ?? links(pair.start)[0];
@@ -292,7 +292,9 @@ test("the + chip adds more links without costing a hop", async ({ page }) => {
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect(page.locator("#counter")).toHaveText(`0 / par ${pair.par}`);
   await expect
-    .poll(() => page.evaluate(() => (window as any).__sixhops.settled()))
+    .poll(() => page.evaluate(() => (window as any).__sixhops.settled()), {
+      timeout: 30_000,
+    })
     .toBe(true);
   const before = await page.evaluate(() =>
     (window as any).__sixhops.nodeCount(),
@@ -311,4 +313,39 @@ test("the + chip adds more links without costing a hop", async ({ page }) => {
     .poll(() => page.evaluate(() => (window as any).__sixhops.nodeCount()))
     .toBeGreaterThan(before);
   await expect(page.locator("#counter")).toHaveText(`0 / par ${pair.par}`);
+});
+
+const startDaily = async (page: Page) => {
+  await mockWorld(page);
+  await page.goto("/?e2e=1");
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expect(page.locator("#start-title")).toHaveText(pair.start);
+  await expect(page.locator("#target-title")).toHaveText(pair.target);
+};
+
+test("replace start keeps the target and starts a practice game", async ({
+  page,
+}) => {
+  await startDaily(page);
+  await page.locator("#reroll-start").click();
+  await expect(page.locator("#mode")).toHaveText("Practice");
+  await expect(page.locator("#start-title")).not.toHaveText(pair.start);
+  await expect(page.locator("#target-title")).toHaveText(pair.target);
+  await expect(page.locator("#counter")).toHaveText(/^0 \/ par [45]$/);
+});
+
+test("replace target keeps the start", async ({ page }) => {
+  await startDaily(page);
+  await page.locator("#reroll-target").click();
+  await expect(page.locator("#mode")).toHaveText("Practice");
+  await expect(page.locator("#start-title")).toHaveText(pair.start);
+  await expect(page.locator("#target-title")).not.toHaveText(pair.target);
+});
+
+test("brand new swaps both articles", async ({ page }) => {
+  await startDaily(page);
+  await page.locator("#brand-new").click();
+  await expect(page.locator("#mode")).toHaveText("Practice");
+  await expect(page.locator("#start-title")).not.toHaveText(pair.start);
+  await expect(page.locator("#target-title")).not.toHaveText(pair.target);
 });

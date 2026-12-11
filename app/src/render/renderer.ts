@@ -10,10 +10,15 @@ const ACCENT_ROOM = 2;
 const BG = "#12132a";
 const EDGE = "#3b3f6b";
 const EDGE_OPEN = "#5a6096";
-const CROSS = "#2e3170";
+const CROSS = "#3a3f8a";
+const CROSS_ALPHA = 0.25;
 const GLOW = "#f2c230";
 const PLATE = "rgba(18,19,42,0.82)";
 const POP_MS = 260;
+const FULL_LABEL_ZOOM = 0.95;
+const MIN_LABEL_ZOOM = 0.35;
+const MAX_LABEL_DEPTH = 5;
+const UNRELATED_FADE = 0.35;
 
 interface Hit {
   id: string;
@@ -51,6 +56,8 @@ export class Renderer {
   readonly canvas: HTMLCanvasElement;
   readonly loading = new Set<string>();
   hover: string | null = null;
+  topInset = 0;
+  private related = new Set<string>();
   private ctx: CanvasRenderingContext2D;
   private w = 0;
   private h = 0;
@@ -92,8 +99,21 @@ export class Renderer {
     this.cam.y -= dyCss / PX / this.cam.zoom;
   }
 
-  zoomBy(factor: number): void {
-    this.cam.zoom = Math.min(2.2, Math.max(0.35, this.cam.zoom * factor));
+  zoomBy(factor: number, cssX?: number, cssY?: number): void {
+    const before =
+      cssX === undefined || cssY === undefined
+        ? null
+        : this.toWorld(cssX, cssY);
+    this.cam.zoom = Math.min(2.2, Math.max(0.3, this.cam.zoom * factor));
+    if (!before || cssX === undefined || cssY === undefined) return;
+    const after = this.toWorld(cssX, cssY);
+    this.camTarget = null;
+    this.cam.x += before.x - after.x;
+    this.cam.y += before.y - after.y;
+  }
+
+  private get centerY(): number {
+    return (this.h + this.topInset / PX) / 2;
   }
 
   get zoom(): number {
@@ -103,7 +123,7 @@ export class Renderer {
   toWorld(cssX: number, cssY: number): { x: number; y: number } {
     return {
       x: (cssX / PX - this.w / 2) / this.cam.zoom + this.cam.x,
-      y: (cssY / PX - this.h / 2) / this.cam.zoom + this.cam.y,
+      y: (cssY / PX - this.centerY) / this.cam.zoom + this.cam.y,
     };
   }
 
@@ -146,7 +166,7 @@ export class Renderer {
   private screen(x: number, y: number): [number, number] {
     return [
       Math.round((x - this.cam.x) * this.cam.zoom + this.w / 2),
-      Math.round((y - this.cam.y) * this.cam.zoom + this.h / 2),
+      Math.round((y - this.cam.y) * this.cam.zoom + this.centerY),
     ];
   }
 
@@ -266,6 +286,7 @@ export class Renderer {
       const lit = onPath(from, to);
       const near = from === glowTarget || to === glowTarget;
       if (!lit && !near && !b.sharedRef && !(a.visited && b.visited)) continue;
+      this.ctx.globalAlpha = lit ? 1 : near ? 0.75 : CROSS_ALPHA;
       this.line(
         x0,
         y0,
@@ -275,6 +296,7 @@ export class Renderer {
         !lit,
         lit,
       );
+      this.ctx.globalAlpha = 1;
     }
 
     for (const n of session.nodes.values()) {
@@ -299,10 +321,17 @@ export class Renderer {
     }
 
     this.hits = [];
+    const anchor = session.nodes.get(glowTarget);
+    this.related = new Set(anchor?.children ?? []);
+    for (const [from, to] of session.edges()) {
+      if (from === glowTarget) this.related.add(to);
+      if (to === glowTarget) this.related.add(from);
+    }
+    const rank = (n: MapNode) =>
+      (glow.has(n.article.title) ? 2 : 0) +
+      (this.related.has(n.article.title) ? 1 : 0);
     const ordered = [...session.nodes.values()].sort(
-      (a, b) =>
-        Number(glow.has(a.article.title)) - Number(glow.has(b.article.title)) ||
-        a.depth - b.depth,
+      (a, b) => rank(a) - rank(b) || a.depth - b.depth,
     );
     for (const n of ordered)
       this.drawNode(session, n, now, glow.has(n.article.title));
@@ -384,6 +413,12 @@ export class Renderer {
 
     if (grow < 0.6) return;
     const full = isFocus || this.hover === title || isTarget || isStart;
+    const keep = full || lit || n.visited;
+    const dimmed = !keep && this.related.size > 0 && !this.related.has(title);
+    const fade = keep
+      ? 1
+      : this.labelFade(n.depth) * (dimmed ? UNRELATED_FADE : 1);
+    if (fade <= 0) return;
     const lines = full ? wrapTitle(title) : [shortLabel(title)];
     const color = isTarget
       ? GLOW
@@ -395,9 +430,12 @@ export class Renderer {
     const sprite = this.label(lines, color);
     const lx = cx - Math.floor(sprite.width / 2);
     const ly = cy + r + 3;
+    this.ctx.globalAlpha = fade;
     this.ctx.fillStyle = PLATE;
     this.ctx.fillRect(lx - 2, ly - 1, sprite.width + 4, sprite.height + 2);
     this.ctx.drawImage(sprite, lx, ly);
+    this.ctx.globalAlpha = 1;
+    if (fade < 0.5) return;
     this.hits.push({
       id: title,
       x: lx - 2,
@@ -405,6 +443,15 @@ export class Renderer {
       w: sprite.width + 4,
       h: sprite.height + 2,
     });
+  }
+
+  private labelFade(depth: number): number {
+    const zoom = this.cam.zoom;
+    if (zoom >= FULL_LABEL_ZOOM) return 1;
+    const t = (zoom - MIN_LABEL_ZOOM) / (FULL_LABEL_ZOOM - MIN_LABEL_ZOOM);
+    const reach = Math.max(0, t) * MAX_LABEL_DEPTH;
+    const raw = Math.min(1, Math.max(0, reach - depth + 1));
+    return Math.round(raw * 4) / 4;
   }
 
   private drawMore(session: Session, n: MapNode): void {

@@ -11,13 +11,33 @@
   <body>
     <div id="app">
       <header class="hud">
-        <div class="brand">SIXHOPS</div>
-        <div class="pair" id="pair" aria-live="polite"></div>
-        <div class="counter" id="counter"></div>
-        <button class="icon" id="mute" type="button" aria-label="Toggle sound">♪</button>
-        <button class="icon" id="help" type="button" aria-label="How to play">?</button>
+        <div class="hud-top">
+          <div class="brand">SIXHOPS</div>
+          <div class="mode" id="mode"></div>
+          <div class="counter" id="counter"></div>
+          <button class="icon" id="mute" type="button" aria-label="Toggle sound">♪</button>
+          <button class="icon" id="help" type="button" aria-label="How to play">?</button>
+        </div>
       </header>
-      <canvas id="map" aria-label="Mind map of Wikipedia links"></canvas>
+      <div class="stage">
+        <canvas id="map" aria-label="Mind map of Wikipedia links"></canvas>
+        <div class="pairbar guide" id="pair" aria-live="polite">
+          <div class="end">
+            <div class="end-label" id="start-label">START</div>
+            <h1 class="end-title" id="start-title">Loading…</h1>
+            <button class="mini" id="reroll-start" type="button">↻ Replace this</button>
+          </div>
+          <div class="arrow" id="guide-arrow" aria-hidden="true">→</div>
+          <div class="end">
+            <div class="end-label" id="target-label">TARGET</div>
+            <div class="title-row">
+              <h1 class="end-title target" id="target-title">Loading…</h1>
+              <button class="mini" id="brand-new" type="button">↻ Brand New</button>
+            </div>
+            <button class="mini" id="reroll-target" type="button">↻ Replace this</button>
+          </div>
+        </div>
+      </div>
       <div class="toast" id="toast" role="status"></div>
       <form class="sprout" id="sprout" autocomplete="off">
         <ul class="suggest" id="suggest"></ul>

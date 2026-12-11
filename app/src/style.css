@@ -82,12 +82,17 @@ button:disabled {
 
 .hud {
   display: grid;
-  grid-template-columns: auto 1fr auto auto auto;
-  align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 10px 12px;
   background: var(--panel);
   border-bottom: 3px solid var(--line);
+}
+
+.hud-top {
+  display: grid;
+  grid-template-columns: auto 1fr auto auto auto;
+  align-items: center;
+  gap: 10px;
 }
 
 .brand {
@@ -95,16 +100,93 @@ button:disabled {
   letter-spacing: 2px;
 }
 
-.pair {
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.mode {
+  font-size: 11px;
+  letter-spacing: 1px;
   color: var(--muted);
+  text-transform: uppercase;
 }
 
-.pair b {
-  color: var(--text);
+.stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pairbar {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 28px);
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: start;
+  justify-content: center;
+  gap: 14px;
+  pointer-events: none;
+}
+
+.pairbar button {
+  pointer-events: auto;
+}
+
+.end {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  justify-items: start;
+}
+
+.end-label,
+.end-title,
+.arrow {
+  margin: 0;
+  line-height: 0;
+}
+
+.pixel-text {
+  display: block;
+  image-rendering: pixelated;
+  filter: drop-shadow(2px 0 0 var(--bg)) drop-shadow(-2px 0 0 var(--bg))
+    drop-shadow(0 2px 0 var(--bg)) drop-shadow(0 -2px 0 var(--bg));
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.arrow {
+  align-self: center;
+}
+
+button.mini {
+  flex: none;
+  padding: 3px 6px;
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+  box-shadow:
+    0 -2px 0 0 var(--line),
+    0 2px 0 0 var(--line),
+    -2px 0 0 0 var(--line),
+    2px 0 0 0 var(--line);
 }
 
 .counter {
@@ -298,5 +380,21 @@ dialog p {
 @media (prefers-reduced-motion: reduce) {
   .toast {
     transition: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .pairbar {
+    grid-template-columns: auto;
+    justify-items: center;
+    gap: 10px;
+  }
+
+  .pairbar .arrow {
+    transform: rotate(90deg);
+  }
+
+  .end {
+    justify-items: center;
   }
 }

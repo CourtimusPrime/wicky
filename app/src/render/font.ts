@@ -98,6 +98,7 @@ const GLYPHS: Record<string, number[]> = {
   "|": [4, 4, 4, 4, 4, 4, 4],
   "}": [8, 4, 4, 2, 4, 4, 8],
   "~": [0, 0, 8, 21, 2, 0, 0],
+  "→": [0, 4, 2, 31, 2, 4, 0],
 };
 
 const SUBSTITUTES: Record<string, string> = {

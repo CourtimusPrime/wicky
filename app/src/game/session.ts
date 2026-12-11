@@ -104,7 +104,7 @@ export class Session {
       null,
       anchor.x + jitter,
       anchor.y - jitter,
-      1,
+      neighbours.length ? Math.min(...neighbours.map((m) => m.depth)) + 1 : 1,
       now,
     );
     node.searched = true;

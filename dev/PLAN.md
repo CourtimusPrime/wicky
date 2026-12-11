@@ -171,3 +171,11 @@ Playtest feedback: the map felt rigid, both visually and in how few options a pl
 - Shared references: articles that the new article and a board article both link to; up to 3, most-shared first. Citation hubs listed in `pipeline/config/excluded.txt` are never used; the client imports that same file.
 - Win: target visited, plus a directed path from the start through visited articles (`Session.routeTo`).
 - Open question for playtests: search makes two lucky guesses enough to beat par. Options: search costs 2 hops, or par is recomputed over full links for search-heavy play.
+
+## Guide, practice and calmer layout (Dec 11, 2026)
+
+- Guide component: start and target float centred over the map in the 5×7 pixel font (`app/src/ui/pixeltext.ts`), with screen-reader text. "Replace this" sits under each title, and "Brand New" to the right of the target.
+- Practice pairs: `build` writes `practice.json`, 34,716 pre-scored pairs (par 4–5) with at least 4 alternatives per start and per target. Rerolled games are practice: no streak, stats or challenge, and the share card says "practice".
+- Layout modelled on Obsidian's graph view (d3-force style): alpha cooling, link strength divided by the smaller endpoint degree, constant repulsion, and zoom toward the cursor.
+- Visited articles act as cluster anchors: long-range repulsion between them, scaled by child count, and a 190-unit tether to their parent.
+- Labels: deeper levels fade as you zoom out, and labels unrelated to the selected or hovered article dim to 35%.

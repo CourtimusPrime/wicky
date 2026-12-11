@@ -4,6 +4,7 @@ import {
   type ArticleNode,
   FLAG_HUB,
   FLAG_VITAL,
+  type Practice,
   type Schedule,
   type Shard,
 } from "../core/types.ts";
@@ -101,4 +102,17 @@ export async function loadSchedule(): Promise<Schedule> {
   const res = await fetch(`${DATA_BASE}/schedule.json`);
   if (!res.ok) throw new Error("Could not load today's puzzle");
   return res.json();
+}
+
+let practice: Promise<Practice> | null = null;
+
+export function loadPractice(): Promise<Practice> {
+  practice ??= fetch(`${DATA_BASE}/practice.json`).then((r) => {
+    if (!r.ok) throw new Error("Practice pairs aren't available");
+    return r.json();
+  });
+  practice.catch(() => {
+    practice = null;
+  });
+  return practice;
 }

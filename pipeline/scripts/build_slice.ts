@@ -2,7 +2,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { shardOf } from "../../app/src/core/shard.ts";
-import type { Schedule, Shard, ShardRecord } from "../../app/src/core/types.ts";
+import type {
+  Practice,
+  Schedule,
+  Shard,
+  ShardRecord,
+} from "../../app/src/core/types.ts";
 
 const { values } = parseArgs({
   options: {
@@ -80,6 +85,29 @@ writeFileSync(
     2,
   ),
 );
+const practice: Practice = JSON.parse(
+  readFileSync(join(dataDir, "practice.json"), "utf8"),
+);
+const si = practice.titles.indexOf(pair.start);
+const ti = practice.titles.indexOf(pair.target);
+const picked = [
+  ...practice.pairs.filter((p) => p[1] === ti).slice(0, 3),
+  ...practice.pairs.filter((p) => p[0] === si).slice(0, 3),
+  ...practice.pairs.filter((p) => p[0] !== si && p[1] !== ti).slice(0, 3),
+];
+const names: string[] = [];
+const id = (i: number) => {
+  const t = practice.titles[i];
+  if (!names.includes(t)) names.push(t);
+  return names.indexOf(t);
+};
+writeFileSync(
+  join(values.out, "practice.json"),
+  JSON.stringify({
+    titles: names,
+    pairs: picked.map(([s, t, par]) => [id(s), id(t), par]),
+  }),
+);
 console.error(
-  `slice: ${keep.size} articles in ${shards.size} shards for ${pair.start} → ${pair.target}`,
+  `slice: ${keep.size} articles in ${shards.size} shards for ${pair.start} → ${pair.target}, ${picked.length} practice pairs`,
 );

@@ -47,3 +47,14 @@ export function shareText(
   if (link) lines.push(link);
   return lines.join("\n");
 }
+
+export function practiceShareText(
+  hops: number,
+  par: number,
+  tiers: Tier[],
+): string {
+  return [
+    `SixHops practice · ${hops} hops (par ${par})`,
+    tiers.map((t) => TIERS[t].emoji).join(""),
+  ].join("\n");
+}

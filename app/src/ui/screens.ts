@@ -99,6 +99,7 @@ export interface ResultsOptions {
   onShare: () => void;
   onChallenge: (() => void) | null;
   challengeLabel: string;
+  practice?: boolean;
   onView: (() => void) | null;
 }
 
@@ -116,7 +117,7 @@ export function resultsScreen(o: ResultsOptions): void {
     ? `${o.stats.plays} players today · ${Math.round((o.stats.atOrUnderPar / o.stats.plays) * 100)}% at par or better${median}`
     : null;
   openModal(
-    el("h2", {}, `Day ${o.day}`),
+    el("h2", {}, o.practice ? "Practice" : `Day ${o.day}`),
     el("div", { class: "big" }, VERDICT_TEXT[v]),
     el(
       "p",
@@ -127,11 +128,17 @@ export function resultsScreen(o: ResultsOptions): void {
       ? el("p", { class: "muted" }, "Over par +1: no rarity points this time.")
       : null,
     routeList(o.play.route, o.play.tiers),
-    el(
-      "p",
-      { class: "muted" },
-      `Streak: ${o.streak} day${o.streak === 1 ? "" : "s"}`,
-    ),
+    o.practice
+      ? el(
+          "p",
+          { class: "muted" },
+          "Practice games don't count toward your streak.",
+        )
+      : el(
+          "p",
+          { class: "muted" },
+          `Streak: ${o.streak} day${o.streak === 1 ? "" : "s"}`,
+        ),
     statsLine ? el("p", { class: "muted" }, statsLine) : null,
     el(
       "div",

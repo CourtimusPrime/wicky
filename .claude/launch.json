@@ -8,6 +8,19 @@
       "port": 5173
     },
     {
+      "name": "sixhops-preview",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": [
+        "exec",
+        "vite",
+        "preview",
+        "--port",
+        "4174",
+        "--strictPort"
+      ],
+      "port": 4174
+    },
+    {
       "name": "sixhops-worker",
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["exec", "wrangler", "dev", "--port", "8787"],

@@ -46,3 +46,9 @@ The Guardian
 BBC News
 Associated Press
 Reuters
+Bibcode
+PubMed Identifier
+ArXiv
+Hdl (identifier)
+S2CID
+Doi

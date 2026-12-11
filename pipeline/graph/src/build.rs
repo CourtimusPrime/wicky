@@ -12,6 +12,7 @@ pub const SHARD_COUNT: u32 = 4096;
 pub const MAX_STORED_LINKS: usize = 48;
 pub const MIN_PAR: u32 = 4;
 pub const MAX_PAR: u32 = 5;
+pub const PRACTICE_PER_SIDE: usize = 4;
 const FLAG_VITAL: u8 = 1;
 const FLAG_HUB: u8 = 2;
 const MONTHS: [&str; 12] = [
@@ -170,6 +171,39 @@ fn read_titles(path: &Path) -> io::Result<Vec<String>> {
         .collect())
 }
 
+pub fn practice_pool(candidates: &[(u32, u32, f64)], per_side: usize) -> Vec<(u32, u32, u32)> {
+    let mut per_start: rustc_hash::FxHashMap<u32, usize> = Default::default();
+    let mut per_target: rustc_hash::FxHashMap<u32, usize> = Default::default();
+    let mut pool = Vec::new();
+    for &(s, t, cost) in candidates {
+        let ns = per_start.entry(s).or_default();
+        let nt = per_target.entry(t).or_default();
+        if *ns < per_side || *nt < per_side {
+            *ns += 1;
+            *nt += 1;
+            pool.push((s, t, par_of(cost)));
+        }
+    }
+    pool
+}
+
+fn write_practice(out: &Path, candidates: &[(u32, u32, f64)], titles: &[String]) -> io::Result<()> {
+    let pool = practice_pool(candidates, PRACTICE_PER_SIDE);
+    let mut index: rustc_hash::FxHashMap<u32, usize> = Default::default();
+    let mut names: Vec<&str> = Vec::new();
+    let mut id = |v: u32| {
+        *index.entry(v).or_insert_with(|| {
+            names.push(&titles[v as usize]);
+            names.len() - 1
+        })
+    };
+    let pairs: Vec<[usize; 3]> = pool.iter().map(|&(s, t, par)| [id(s), id(t), par as usize]).collect();
+    let body = serde_json::json!({ "titles": names, "pairs": pairs });
+    fs::write(out.join("practice.json"), serde_json::to_string(&body).unwrap())?;
+    eprintln!("practice pool: {} pairs over {} articles", pairs.len(), names.len());
+    Ok(())
+}
+
 pub fn run(graph_dir: &Path, config: &Path, out: &Path, p: &Params) -> io::Result<()> {
     let g = Graph::load(graph_dir)?;
     let views = read_u32s(&graph_dir.join("views.bin"))?;
@@ -326,6 +360,8 @@ pub fn run(graph_dir: &Path, config: &Path, out: &Path, p: &Params) -> io::Resul
         candidates.swap(i, j);
     }
 
+    write_practice(out, &candidates, &g.titles)?;
+
     let mut used_targets = FxHashSet::default();
     let mut recent_starts: Vec<u32> = Vec::new();
     let mut chosen: Vec<serde_json::Value> = Vec::new();
@@ -417,5 +453,24 @@ mod tests {
         let (d, prev) = shown.dijkstra(0, None);
         assert_eq!(d[3], 2.5);
         assert_eq!(route(&prev, 0, 3), vec![0, 1, 3]);
+    }
+}
+
+#[cfg(test)]
+mod practice_tests {
+    use super::*;
+
+    #[test]
+    fn pool_gives_every_start_and_target_alternatives() {
+        let candidates: Vec<(u32, u32, f64)> =
+            (0..10u32).flat_map(|s| (100..110u32).map(move |t| (s, t, 4.2))).collect();
+        let pool = practice_pool(&candidates, 3);
+        for s in 0..10 {
+            assert!(pool.iter().filter(|p| p.0 == s).count() >= 3);
+        }
+        for t in 100..110 {
+            assert!(pool.iter().filter(|p| p.1 == t).count() >= 3);
+        }
+        assert!(pool.iter().all(|p| p.2 == 4));
     }
 }

@@ -1,22 +1,32 @@
 import "./style.css";
 import { dayNumber, pairForDay, reversed } from "./core/daily.ts";
 import { tierOf } from "./core/rarity.ts";
-import { routeTiers, score, shareText } from "./core/scoring.ts";
-import type { DailyPair, Schedule } from "./core/types.ts";
+import {
+  practiceShareText,
+  routeTiers,
+  score,
+  shareText,
+} from "./core/scoring.ts";
+import type { DailyPair, Practice, Schedule } from "./core/types.ts";
 import { type Challenge, type PlaySubmission, server } from "./data/server.ts";
 import {
   describeArticles,
   getNode,
+  loadPractice,
   loadSchedule,
   moreLinks,
   outlinks,
   resolveArticle,
   searchArticles,
 } from "./data/source.ts";
-import { step } from "./game/physics.ts";
+import { ALPHA_DECAY, ALPHA_MIN, step } from "./game/physics.ts";
 import { MAX_SHARED, Session } from "./game/session.ts";
 
 const LINK_CONCURRENCY = 2;
+const DRAG_HEAT = 0.3;
+const ZOOM_HEAT = 0.1;
+const MAX_LABEL_SCALE = 1.4;
+const GUIDE_NARROW = 560;
 
 import {
   currentStreak,
@@ -28,6 +38,7 @@ import {
 import { MORE_PREFIX, Renderer } from "./render/renderer.ts";
 import { setMuted, sfx } from "./render/sfx.ts";
 import { button, closeModal, dom, el, openModal, toast } from "./ui/dom.ts";
+import { pixelText } from "./ui/pixeltext.ts";
 import {
   challengeGateScreen,
   challengeReadyScreen,
@@ -36,7 +47,10 @@ import {
   resultsScreen,
 } from "./ui/screens.ts";
 
-type Mode = { kind: "daily" } | { kind: "challenge"; challenge: Challenge };
+type Mode =
+  | { kind: "daily" }
+  | { kind: "practice" }
+  | { kind: "challenge"; challenge: Challenge };
 
 let state = load();
 let schedule: Schedule;
@@ -49,24 +63,44 @@ const renderer = new Renderer(dom.map);
 setMuted(state.muted);
 dom.mute.setAttribute("aria-pressed", String(state.muted));
 
+function renderGuide(): void {
+  if (!session) return;
+  const { pair } = session;
+  const narrow = window.innerWidth < GUIDE_NARROW;
+  const scale = narrow ? 3 : 4;
+  const width = narrow
+    ? window.innerWidth - 150
+    : Math.min(420, (window.innerWidth - 220) / 2);
+  pixelText(dom.startTitle, pair.start, "#e8e9ff", scale, width);
+  pixelText(dom.targetTitle, pair.target, "#f2c230", scale, width);
+  pixelText(dom.startLabel, "START", "#9a9cc8", 2);
+  pixelText(dom.targetLabel, "TARGET", "#9a9cc8", 2);
+  pixelText(dom.guideArrow, "→", "#9a9cc8", scale);
+}
+
 function updateHud(): void {
   if (!session) return;
   const { pair, hops } = session;
-  dom.pair.replaceChildren(
-    el("b", {}, pair.start),
-    " → ",
-    el("b", {}, pair.target),
-  );
+  renderGuide();
+  dom.mode.textContent =
+    mode.kind === "practice"
+      ? "Practice"
+      : mode.kind === "challenge"
+        ? "Challenge"
+        : `Day ${today}`;
+  const locked = mode.kind === "challenge";
+  for (const b of [dom.rerollStart, dom.rerollTarget, dom.brandNew])
+    b.disabled = locked;
   dom.counter.textContent = `${hops} / par ${pair.par}`;
   dom.input.placeholder = session.won ? "Solved!" : "Search any article…";
   dom.input.disabled = session.won;
 }
 
-let energy = Number.POSITIVE_INFINITY;
+let alpha = 1;
 let dragging: string | null = null;
 
-function wake(): void {
-  energy = Number.POSITIVE_INFINITY;
+function wake(heat = 0.7): void {
+  alpha = Math.max(alpha, heat);
 }
 
 function followNode(title: string): void {
@@ -76,8 +110,15 @@ function followNode(title: string): void {
 
 function frame(now: number): void {
   if (session) {
-    if (energy > 0.02 || dragging)
-      energy = step(session.nodes, 1 / renderer.zoom, session.edges());
+    if (dragging) alpha = Math.max(alpha, DRAG_HEAT);
+    if (alpha > ALPHA_MIN) {
+      step(session.nodes, {
+        alpha,
+        labelScale: Math.min(MAX_LABEL_SCALE, 1 / renderer.zoom),
+        cross: session.edges(),
+      });
+      alpha *= 1 - ALPHA_DECAY;
+    }
     renderer.draw(session, now);
   }
   requestAnimationFrame(frame);
@@ -308,10 +349,92 @@ async function finish(): Promise<void> {
     }
     return;
   }
+  if (mode.kind === "practice") {
+    const play = playRecord(0);
+    setTimeout(
+      () =>
+        resultsScreen({
+          day: 0,
+          play,
+          streak: currentStreak(state, today),
+          stats: null,
+          practice: true,
+          onShare: () =>
+            void shareOrCopy(
+              practiceShareText(play.hops, play.par, play.tiers),
+              location.origin,
+            ),
+          onChallenge: () => {
+            closeModal();
+            void brandNew();
+          },
+          challengeLabel: "Brand New",
+          onView: () => closeModal(),
+        }),
+      900,
+    );
+    return;
+  }
   const play = playRecord(today);
   state = recordPlay(state, play);
   void server.submitPlay(submission(play)).catch(() => undefined);
   setTimeout(() => void showResults(play), 900);
+}
+
+async function pickPractice(
+  filter: (start: string, target: string) => boolean,
+  empty: string,
+): Promise<void> {
+  if (busy) return;
+  let pool: Practice;
+  try {
+    pool = await loadPractice();
+  } catch (err) {
+    toast((err as Error).message, true);
+    return;
+  }
+  const options = pool.pairs.filter(([s, t]) =>
+    filter(pool.titles[s], pool.titles[t]),
+  );
+  if (!options.length) {
+    toast(empty, true);
+    return;
+  }
+  const [s, t, par] = options[Math.floor(Math.random() * options.length)];
+  closeModal();
+  mode = { kind: "practice" };
+  linkJobs.clear();
+  sfx.tap();
+  await startGame({
+    start: pool.titles[s],
+    target: pool.titles[t],
+    par,
+    reversePar: 0,
+  });
+}
+
+function replaceStart(): Promise<void> {
+  const cur = session?.pair;
+  return pickPractice(
+    (s, t) => !!cur && t === cur.target && s !== cur.start,
+    "No other starts are scored for this target yet",
+  );
+}
+
+function replaceTarget(): Promise<void> {
+  const cur = session?.pair;
+  return pickPractice(
+    (s, t) => !!cur && s === cur.start && t !== cur.target,
+    "No other targets are scored for this start yet",
+  );
+}
+
+function brandNew(): Promise<void> {
+  const cur = session?.pair;
+  return pickPractice(
+    (s, t) => !cur || (s !== cur.start && t !== cur.target),
+    "No practice pairs available",
+  );
 }
 
 async function showResults(play: PlayRecord): Promise<void> {
@@ -415,6 +538,9 @@ async function startDaily(): Promise<void> {
 }
 
 function bindInput(): void {
+  new ResizeObserver(() => {
+    renderer.topInset = dom.pair.offsetTop + dom.pair.offsetHeight;
+  }).observe(dom.pair);
   let down: { x: number; y: number; id: number; hit: string | null } | null =
     null;
   let moved = false;
@@ -463,8 +589,15 @@ function bindInput(): void {
     if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (pinch) renderer.zoomBy(d / pinch);
-      wake();
+      if (pinch) {
+        const r = dom.map.getBoundingClientRect();
+        renderer.zoomBy(
+          d / pinch,
+          (a.x + b.x) / 2 - r.left,
+          (a.y + b.y) / 2 - r.top,
+        );
+      }
+      wake(ZOOM_HEAT);
       pinch = d;
       return;
     }
@@ -482,7 +615,7 @@ function bindInput(): void {
       const w = renderer.toWorld(p.x, p.y);
       node.x = w.x;
       node.y = w.y;
-      wake();
+      wake(DRAG_HEAT);
     } else renderer.pan(e.clientX - prev.x, e.clientY - prev.y);
   });
   const up = (e: PointerEvent) => {
@@ -496,17 +629,25 @@ function bindInput(): void {
     if (pointers.size === 0) {
       down = null;
       release();
-      wake();
+      wake(DRAG_HEAT);
     }
   };
   dom.map.addEventListener("pointerup", up);
   dom.map.addEventListener("pointercancel", up);
   dom.map.addEventListener("wheel", (e) => {
     e.preventDefault();
-    renderer.zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1);
-    wake();
+    const r = dom.map.getBoundingClientRect();
+    renderer.zoomBy(
+      e.deltaY < 0 ? 1.1 : 1 / 1.1,
+      e.clientX - r.left,
+      e.clientY - r.top,
+    );
+    wake(ZOOM_HEAT);
   });
-  window.addEventListener("resize", () => renderer.resize());
+  window.addEventListener("resize", () => {
+    renderer.resize();
+    renderGuide();
+  });
 
   dom.form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -539,6 +680,9 @@ function bindInput(): void {
     setTimeout(() => dom.suggest.replaceChildren(), 200),
   );
 
+  dom.rerollStart.addEventListener("click", () => void replaceStart());
+  dom.rerollTarget.addEventListener("click", () => void replaceTarget());
+  dom.brandNew.addEventListener("click", () => void brandNew());
   dom.mute.addEventListener("click", () => {
     state = { ...state, muted: !state.muted };
     save(state);
@@ -570,8 +714,10 @@ if (new URLSearchParams(location.search).has("e2e")) {
   Object.assign(window, {
     __sixhops: {
       rectOf: (title: string) => renderer.rectOf(title),
-      settled: () => energy <= 0.02,
+      settled: () => alpha <= ALPHA_MIN,
       nodeCount: () => session?.nodes.size ?? 0,
+      positions: () =>
+        [...(session?.nodes.values() ?? [])].map((n) => [n.x, n.y]),
     },
   });
 }

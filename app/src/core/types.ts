@@ -31,3 +31,8 @@ export type Shard = Record<string, ShardRecord>;
 
 export const FLAG_VITAL = 1;
 export const FLAG_HUB = 2;
+
+export interface Practice {
+  titles: string[];
+  pairs: [start: number, target: number, par: number][];
+}

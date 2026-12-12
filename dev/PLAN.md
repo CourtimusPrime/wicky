@@ -170,7 +170,7 @@ Playtest feedback: the map felt rigid, both visually and in how few options a pl
 - Search bar adds any article (Wikipedia opensearch). Every board article's full link list loads in the background (`generator=links`, redirects resolved, two at a time). Edges are real links between board articles. Cross-links are drawn when they touch a visited article, the selected or hovered article, or a shared reference.
 - Shared references: articles that the new article and a board article both link to; up to 3, most-shared first. Citation hubs listed in `pipeline/config/excluded.txt` are never used; the client imports that same file.
 - Win: target visited, plus a directed path from the start through visited articles (`Session.routeTo`).
-- Open question for playtests: search makes two lucky guesses enough to beat par. Options: search costs 2 hops, or par is recomputed over full links for search-heavy play.
+- Search costs 1 hop, the same as a tap (decided Dec 11, 2026). Lucky guesses can beat par; that is accepted.
 
 ## Guide, practice and calmer layout (Dec 11, 2026)
 
